@@ -12,6 +12,7 @@ import { TelephonyManager } from './telephony';
 import { CONTACT_DIRECTORY, getContactByExtension, addContact, removeContact, reloadContacts } from './contacts';
 import { IntercomManager, type DoorUnlockResult } from './intercom';
 import { AdhanManager, type AdhanConfig } from './adhan';
+import { HomeMonitor, type MonitorTopologySnapshot, type NodeCategory, type ProbeType } from './monitor';
 import { performHttpRequest } from './httpClient';
 import { synthesizeSpeechWyoming, transcribeAudioWyoming } from './speech';
 
@@ -47,6 +48,7 @@ export interface NeptuneDependencies {
   telephonyManager?: TelephonyManager;
   intercomManager?: IntercomManager;
   adhanManager?: AdhanManager;
+  homeMonitor?: HomeMonitor;
 }
 
 export const VALID_SOUND_OUTPUTS = [
@@ -216,6 +218,7 @@ export class NeptuneEngine {
   public readonly telephonyManager: TelephonyManager;
   public readonly intercomManager: IntercomManager;
   public readonly adhanManager: AdhanManager;
+  public readonly homeMonitor: HomeMonitor;
   private readonly hasInjectedOllama: boolean;
   private visionEvents: Array<Record<string, unknown>> = [];
 
@@ -239,6 +242,7 @@ export class NeptuneEngine {
     this.adhanManager =
       deps.adhanManager ||
       new AdhanManager(this.config.dataDir, this.haClient, this.webOSManager, this.config.speakerEntity);
+    this.homeMonitor = deps.homeMonitor || new HomeMonitor(this.config, this.haClient);
     this.visionEvents = this.loadVisionEvents();
   }
 
@@ -575,6 +579,43 @@ export class NeptuneEngine {
     this.saveVisionEvents();
 
     return { statusCode: 200, body: { success: true, event: record } };
+  }
+
+  public getMonitorTopology(): MonitorTopologySnapshot {
+    return this.homeMonitor.getTopology();
+  }
+
+  public async refreshMonitor(): Promise<MonitorTopologySnapshot> {
+    return this.homeMonitor.probeAll();
+  }
+
+  public updateMonitorConfig(patch: {
+    discordWebhookUrl?: string;
+    alertsEnabled?: boolean;
+    failureThreshold?: number;
+    nodeAlertOverrides?: Record<string, boolean>;
+  }): MonitorTopologySnapshot {
+    return this.homeMonitor.updateConfig(patch);
+  }
+
+  public async addMonitorNode(input: {
+    name: string;
+    category: NodeCategory;
+    probeType: ProbeType;
+    target: string;
+    parentId?: string;
+    icon?: string;
+    alertEnabled?: boolean;
+  }): Promise<MonitorTopologySnapshot> {
+    return this.homeMonitor.addCustomNode(input);
+  }
+
+  public deleteMonitorNode(nodeId: string): { removed: boolean; topology: MonitorTopologySnapshot } {
+    return this.homeMonitor.deleteCustomNode(nodeId);
+  }
+
+  public async testMonitorDiscord(message?: string): Promise<{ ok: boolean; error?: string }> {
+    return this.homeMonitor.testDiscord(message);
   }
 
   public async handleVoiceInteract(audioBase64?: string, text?: string): Promise<{

@@ -1,0 +1,1152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Neptune-AI &bull; Live Home Topology Mind-Map</title>
+  <style>
+    :root {
+      --bg-void: #040814;
+      --bg-panel: rgba(11, 18, 34, 0.86);
+      --bg-card: rgba(17, 27, 50, 0.9);
+      --border: rgba(56, 189, 248, 0.18);
+      --border-strong: rgba(56, 189, 248, 0.42);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --cyan: #38bdf8;
+      --indigo: #818cf8;
+      --green: #10b981;
+      --red: #ef4444;
+      --amber: #f59e0b;
+      --slate: #64748b;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background:
+        radial-gradient(circle at 50% 45%, rgba(30, 58, 138, 0.28) 0%, rgba(4, 8, 20, 0.96) 65%),
+        var(--bg-void);
+      color: var(--text);
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      user-select: none;
+    }
+
+    /* Top HUD */
+    .hud {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 18px;
+      background: var(--bg-panel);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+      z-index: 20;
+      flex-wrap: wrap;
+    }
+
+    .hud-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .back-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.85);
+      color: var(--cyan);
+      text-decoration: none;
+      font-size: 13px;
+      font-weight: 600;
+      transition: all 0.2s;
+    }
+    .back-btn:hover {
+      border-color: var(--cyan);
+      background: rgba(56, 189, 248, 0.12);
+    }
+
+    .title-wrap h1 {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      background: linear-gradient(90deg, #e2e8f0, #38bdf8, #818cf8);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .title-wrap .sub {
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 2px;
+    }
+
+    .pulse-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 8px var(--green);
+      animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.82); }
+    }
+
+    .hud-pills {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: rgba(15, 23, 42, 0.8);
+      border: 1px solid var(--border);
+    }
+    .pill .dot { width: 8px; height: 8px; border-radius: 50%; }
+    .pill.online .dot { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .pill.offline .dot { background: var(--red); box-shadow: 0 0 8px var(--red); }
+    .pill.sleeping .dot { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+
+    .hud-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: rgba(30, 41, 59, 0.75);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.18s;
+    }
+    .btn:hover {
+      border-color: var(--border-strong);
+      background: rgba(56, 189, 248, 0.14);
+      transform: translateY(-1px);
+    }
+    .btn.primary {
+      background: linear-gradient(135deg, rgba(14, 165, 233, 0.35), rgba(99, 102, 241, 0.35));
+      border-color: rgba(56, 189, 248, 0.5);
+    }
+    .btn.discord-ok {
+      border-color: rgba(16, 185, 129, 0.45);
+      color: #6ee7b7;
+    }
+    .btn.discord-off {
+      border-color: rgba(245, 158, 11, 0.45);
+      color: #fcd34d;
+    }
+    .btn.danger {
+      border-color: rgba(239, 68, 68, 0.45);
+      color: #fca5a5;
+      background: rgba(239, 68, 68, 0.12);
+    }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+    /* Main Workspace */
+    .workspace {
+      flex: 1;
+      position: relative;
+      display: flex;
+      overflow: hidden;
+    }
+
+    .canvas-wrap {
+      flex: 1;
+      position: relative;
+      background-image: radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px);
+      background-size: 28px 28px;
+      overflow: hidden;
+    }
+
+    svg#mindmap {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .link-path {
+      fill: none;
+      stroke-width: 2.2;
+      stroke-linecap: round;
+      transition: stroke 0.3s, opacity 0.3s;
+    }
+    .link-flow {
+      fill: none;
+      stroke-width: 2.6;
+      stroke-linecap: round;
+      stroke-dasharray: 6 14;
+      animation: flowDash 2.2s linear infinite;
+      opacity: 0.85;
+    }
+    @keyframes flowDash {
+      to { stroke-dashoffset: -40; }
+    }
+
+    .node-group {
+      cursor: grab;
+      transition: filter 0.2s;
+    }
+    .node-group:active { cursor: grabbing; }
+    .node-group:hover { filter: brightness(1.14); }
+
+    .node-card-bg {
+      transition: stroke 0.25s, fill 0.25s;
+    }
+
+    .node-offline-ring {
+      animation: alertPulse 1.6s ease-out infinite;
+      transform-origin: center;
+    }
+    @keyframes alertPulse {
+      0% { opacity: 0.85; stroke-width: 2; }
+      100% { opacity: 0; stroke-width: 8; }
+    }
+
+    .legend {
+      position: absolute;
+      left: 16px;
+      bottom: 16px;
+      background: var(--bg-panel);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 14px;
+      font-size: 11.5px;
+      color: var(--muted);
+      display: flex;
+      gap: 14px;
+      align-items: center;
+      pointer-events: none;
+    }
+    .legend-item { display: flex; align-items: center; gap: 6px; }
+
+    /* Side Drawer */
+    .drawer {
+      width: 340px;
+      background: var(--bg-panel);
+      backdrop-filter: blur(16px);
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      z-index: 15;
+    }
+
+    .drawer-section {
+      padding: 16px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+    }
+
+    .drawer-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      font-weight: 700;
+      margin-bottom: 10px;
+    }
+
+    .inspector-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+    }
+
+    .inspector-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .inspector-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid var(--border);
+      display: grid;
+      place-items: center;
+      font-size: 20px;
+    }
+    .inspector-name { font-size: 15px; font-weight: 700; }
+    .inspector-cat { font-size: 11.5px; color: var(--muted); text-transform: capitalize; }
+
+    .kv-grid {
+      display: grid;
+      grid-template-columns: 92px 1fr;
+      gap: 7px 10px;
+      font-size: 12px;
+      margin-bottom: 14px;
+    }
+    .kv-k { color: var(--muted); }
+    .kv-v {
+      color: var(--text);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      word-break: break-all;
+      font-size: 11.5px;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .status-online { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.4); }
+    .status-offline { background: rgba(239, 68, 68, 0.18); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
+    .status-sleeping { background: rgba(245, 158, 11, 0.16); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.4); }
+    .status-unknown { background: rgba(100, 116, 139, 0.2); color: #cbd5e1; border: 1px solid rgba(100, 116, 139, 0.4); }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 9px 11px;
+      background: rgba(15, 23, 42, 0.7);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 12.5px;
+      margin-bottom: 10px;
+    }
+
+    .incident-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .incident-item {
+      background: rgba(15, 23, 42, 0.65);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      border-left: 3px solid var(--cyan);
+      border-radius: 9px;
+      padding: 9px 11px;
+      font-size: 12px;
+    }
+    .incident-item.offline { border-left-color: var(--red); }
+    .incident-item.recovered { border-left-color: var(--green); }
+    .incident-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10.5px;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.75);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 50;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      width: 100%;
+      max-width: 450px;
+      background: #0b1326;
+      border: 1px solid var(--border-strong);
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    }
+    .modal h2 {
+      font-size: 16px;
+      margin-bottom: 6px;
+    }
+    .modal p.desc {
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-bottom: 14px;
+      line-height: 1.45;
+    }
+
+    .form-row { margin-bottom: 12px; }
+    .form-row label {
+      display: block;
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-bottom: 5px;
+      font-weight: 600;
+    }
+    .form-row input, .form-row select {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.9);
+      color: var(--text);
+      font-size: 13px;
+      outline: none;
+    }
+    .form-row input:focus, .form-row select:focus {
+      border-color: var(--cyan);
+    }
+
+    .modal-footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 16px;
+      flex-wrap: wrap;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #0f172a;
+      border: 1px solid var(--cyan);
+      color: var(--text);
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      z-index: 80;
+      display: none;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    }
+    .toast.show { display: block; }
+
+    @media (max-width: 900px) {
+      .workspace { flex-direction: column; }
+      .drawer { width: 100%; height: 260px; border-left: none; border-top: 1px solid var(--border); }
+    }
+  </style>
+</head>
+<body>
+  <header class="hud">
+    <div class="hud-left">
+      <a class="back-btn" href="/">&larr; Cockpit</a>
+      <div class="title-wrap">
+        <h1>Neptune-AI Home Topology</h1>
+        <div class="sub">
+          <span class="pulse-dot"></span>
+          <span id="last-updated">Connecting to HomeMonitor...</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud-pills">
+      <span class="pill">Total: <strong id="sum-total">0</strong></span>
+      <span class="pill online"><span class="dot"></span>Online: <strong id="sum-online">0</strong></span>
+      <span class="pill offline"><span class="dot"></span>Offline: <strong id="sum-offline">0</strong></span>
+      <span class="pill sleeping"><span class="dot"></span>Sleeping: <strong id="sum-sleeping">0</strong></span>
+    </div>
+
+    <div class="hud-actions">
+      <button class="btn primary" id="btn-refresh" onclick="triggerProbe()">🔄 Probe Now</button>
+      <button class="btn" onclick="openAddModal()">➕ Add Node</button>
+      <button class="btn discord-off" id="btn-discord" onclick="openDiscordModal()">💬 Discord Alerts</button>
+      <button class="btn" onclick="resetPositions()">🎯 Reset Layout</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="canvas-wrap" id="canvas-wrap">
+      <svg id="mindmap" viewBox="0 0 1200 780" preserveAspectRatio="xMidYMid meet">
+        <defs>
+          <filter id="glow-cyan" x="-30%" y="-30%" width="160%" height="160%">
+            <feGaussianBlur stdDeviation="4" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+          <radialGradient id="core-grad" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#0ea5e9" stop-opacity="0.35" />
+            <stop offset="100%" stop-color="#0f172a" stop-opacity="0.96" />
+          </radialGradient>
+        </defs>
+        <g id="links-layer"></g>
+        <g id="nodes-layer"></g>
+      </svg>
+
+      <div class="legend">
+        <span class="legend-item"><span class="dot" style="width:8px;height:8px;border-radius:50%;background:#10b981;display:inline-block;"></span> Online</span>
+        <span class="legend-item"><span class="dot" style="width:8px;height:8px;border-radius:50%;background:#ef4444;display:inline-block;"></span> Offline (Discord Alert)</span>
+        <span class="legend-item"><span class="dot" style="width:8px;height:8px;border-radius:50%;background:#f59e0b;display:inline-block;"></span> Sleeping</span>
+        <span class="legend-item">💡 Drag nodes to arrange</span>
+      </div>
+    </section>
+
+    <aside class="drawer">
+      <div class="drawer-section">
+        <div class="drawer-title">Node Inspector</div>
+        <div id="inspector-body">
+          <div class="inspector-card" style="color: var(--muted); font-size: 12.5px; line-height: 1.5;">
+            Click any service, camera, or smart home node on the mind-map to inspect latency, target address, and Discord outage alert settings.
+          </div>
+        </div>
+      </div>
+
+      <div class="drawer-section" style="flex: 1;">
+        <div class="drawer-title">Recent Incidents &amp; Discord Alerts</div>
+        <div id="incidents-list" class="incident-list">
+          <div style="color: var(--muted); font-size: 12px;">No outages recorded yet.</div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Add Node Modal -->
+  <div class="modal-backdrop" id="add-modal">
+    <div class="modal">
+      <h2>➕ Add Service / Camera Node</h2>
+      <p class="desc">Add any LAN camera, server, Docker service, or Home Assistant entity to the live mind-map and Discord watchdog.</p>
+      <div class="form-row">
+        <label>Display Name</label>
+        <input id="add-name" placeholder="e.g., Backyard Camera" />
+      </div>
+      <div class="form-row" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div>
+          <label>Category</label>
+          <select id="add-category">
+            <option value="camera">Camera</option>
+            <option value="media">Media</option>
+            <option value="smart_home">Smart Home</option>
+            <option value="intercom">Intercom</option>
+            <option value="voice">Voice / AI</option>
+          </select>
+        </div>
+        <div>
+          <label>Probe Type</label>
+          <select id="add-probe">
+            <option value="tcp">TCP Port (IP:Port)</option>
+            <option value="http">HTTP / HTTPS URL</option>
+            <option value="ha_entity">HA Entity ID</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <label>Target (IP:Port, URL, or entity_id)</label>
+        <input id="add-target" placeholder="e.g., 192.168.1.45:554 or http://192.168.1.10:8080" />
+      </div>
+      <div class="form-row" style="display:grid;grid-template-columns:1fr 90px;gap:10px;">
+        <div>
+          <label>Connected To (Parent Node)</label>
+          <select id="add-parent"></select>
+        </div>
+        <div>
+          <label>Icon</label>
+          <input id="add-icon" value="🔌" maxlength="4" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" onclick="closeModals()">Cancel</button>
+        <button class="btn primary" onclick="submitAddNode()">Add &amp; Probe</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Discord Webhook Modal -->
+  <div class="modal-backdrop" id="discord-modal">
+    <div class="modal">
+      <h2>💬 Discord Outage Notifications</h2>
+      <p class="desc">Paste a Discord Channel Webhook URL (Server Settings &rarr; Integrations &rarr; Webhooks). Neptune AI will send rich embed alerts when a service goes offline or recovers.</p>
+      <div class="form-row">
+        <label>Discord Webhook URL</label>
+        <input id="dc-webhook" type="password" placeholder="https://discord.com/api/webhooks/..." />
+        <div id="dc-current-hint" style="font-size:11px;color:var(--muted);margin-top:4px;"></div>
+      </div>
+      <div class="form-row" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <div>
+          <label>Global Alerts</label>
+          <select id="dc-enabled">
+            <option value="true">Enabled</option>
+            <option value="false">Paused</option>
+          </select>
+        </div>
+        <div>
+          <label>Failures Before Alert</label>
+          <input id="dc-threshold" type="number" min="1" max="10" value="2" />
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn" onclick="closeModals()">Close</button>
+        <button class="btn" onclick="sendTestDiscord()">🧪 Test Discord</button>
+        <button class="btn primary" onclick="saveDiscordConfig()">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const SVG_W = 1200;
+    const SVG_H = 780;
+    const STORAGE_POS_KEY = 'neptune_map_positions_v1';
+
+    let topology = null;
+    let selectedNodeId = null;
+    let positions = loadSavedPositions();
+    let dragState = null;
+
+    function escapeHtml(value) {
+      return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      setTimeout(() => el.classList.remove('show'), 3200);
+    }
+
+    function loadSavedPositions() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_POS_KEY) || '{}') || {};
+      } catch {
+        return {};
+      }
+    }
+
+    function savePositions() {
+      try {
+        localStorage.setItem(STORAGE_POS_KEY, JSON.stringify(positions));
+      } catch {}
+    }
+
+    function resetPositions() {
+      positions = {};
+      localStorage.removeItem(STORAGE_POS_KEY);
+      if (topology) {
+        computeDefaultPositions(topology.nodes);
+        renderGraph();
+      }
+      showToast('Mind-map layout reset');
+    }
+
+    function statusColor(status) {
+      if (status === 'online') return '#10b981';
+      if (status === 'offline') return '#ef4444';
+      if (status === 'sleeping') return '#f59e0b';
+      return '#64748b';
+    }
+
+    function computeDefaultPositions(nodes) {
+      const cx = SVG_W / 2;
+      const cy = SVG_H / 2;
+
+      const root = nodes.find((n) => n.id === 'neptune-core') || nodes[0];
+      if (root && !positions[root.id]) {
+        positions[root.id] = { x: cx, y: cy };
+      }
+
+      const level1 = nodes.filter((n) => n.id !== root?.id && (!n.parentId || n.parentId === root?.id));
+      const radius1 = 235;
+      level1.forEach((node, idx) => {
+        if (!positions[node.id]) {
+          const angle = (idx / Math.max(1, level1.length)) * Math.PI * 2 - Math.PI / 2;
+          positions[node.id] = {
+            x: Math.round(cx + Math.cos(angle) * radius1),
+            y: Math.round(cy + Math.sin(angle) * (radius1 * 0.88)),
+          };
+        }
+      });
+
+      const level2 = nodes.filter((n) => n.id !== root?.id && n.parentId && n.parentId !== root?.id);
+      const childrenByParent = {};
+      level2.forEach((n) => {
+        if (!childrenByParent[n.parentId]) childrenByParent[n.parentId] = [];
+        childrenByParent[n.parentId].push(n);
+      });
+
+      Object.entries(childrenByParent).forEach(([parentId, children]) => {
+        const pPos = positions[parentId] || { x: cx, y: cy };
+        const baseAngle = Math.atan2(pPos.y - cy, pPos.x - cx);
+        const spread = 0.55;
+        children.forEach((child, i) => {
+          if (!positions[child.id]) {
+            const offset = (i - (children.length - 1) / 2) * spread;
+            const angle = baseAngle + offset;
+            positions[child.id] = {
+              x: Math.round(Math.max(110, Math.min(SVG_W - 110, pPos.x + Math.cos(angle) * 165))),
+              y: Math.round(Math.max(70, Math.min(SVG_H - 70, pPos.y + Math.sin(angle) * 145))),
+            };
+          }
+        });
+      });
+    }
+
+    function createSvgEl(tag, attrs) {
+      const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const [k, v] of Object.entries(attrs || {})) {
+        el.setAttribute(k, String(v));
+      }
+      return el;
+    }
+
+    function renderGraph() {
+      if (!topology) return;
+      computeDefaultPositions(topology.nodes);
+
+      const linksLayer = document.getElementById('links-layer');
+      const nodesLayer = document.getElementById('nodes-layer');
+      linksLayer.innerHTML = '';
+      nodesLayer.innerHTML = '';
+
+      const nodeById = new Map(topology.nodes.map((n) => [n.id, n]));
+
+      for (const link of topology.links) {
+        const src = positions[link.source];
+        const dst = positions[link.target];
+        const dstNode = nodeById.get(link.target);
+        if (!src || !dst || !dstNode) continue;
+
+        const mx = (src.x + dst.x) / 2;
+        const my = (src.y + dst.y) / 2;
+        const dx = dst.x - src.x;
+        const dy = dst.y - src.y;
+        const cx = mx - dy * 0.12;
+        const cy = my + dx * 0.12;
+        const d = `M ${src.x} ${src.y} Q ${cx} ${cy} ${dst.x} ${dst.y}`;
+
+        const color = statusColor(dstNode.status);
+        linksLayer.appendChild(createSvgEl('path', {
+          d,
+          class: 'link-path',
+          stroke: color,
+          'stroke-opacity': dstNode.status === 'offline' ? '0.65' : '0.32',
+        }));
+
+        if (dstNode.status === 'online') {
+          linksLayer.appendChild(createSvgEl('path', {
+            d,
+            class: 'link-flow',
+            stroke: color,
+          }));
+        }
+      }
+
+      for (const node of topology.nodes) {
+        const pos = positions[node.id] || { x: SVG_W / 2, y: SVG_H / 2 };
+        const isCore = node.id === 'neptune-core';
+        const isSelected = node.id === selectedNodeId;
+        const color = statusColor(node.status);
+        const w = isCore ? 176 : 158;
+        const h = isCore ? 66 : 56;
+
+        const g = createSvgEl('g', {
+          class: 'node-group',
+          transform: `translate(${pos.x}, ${pos.y})`,
+          'data-id': node.id,
+        });
+
+        if (node.status === 'offline') {
+          g.appendChild(createSvgEl('rect', {
+            x: -w / 2 - 4,
+            y: -h / 2 - 4,
+            width: w + 8,
+            height: h + 8,
+            rx: 18,
+            fill: 'none',
+            stroke: '#ef4444',
+            class: 'node-offline-ring',
+          }));
+        }
+
+        g.appendChild(createSvgEl('rect', {
+          x: -w / 2,
+          y: -h / 2,
+          width: w,
+          height: h,
+          rx: 14,
+          fill: isCore ? 'url(#core-grad)' : 'rgba(13, 22, 42, 0.94)',
+          stroke: isSelected ? '#38bdf8' : color,
+          'stroke-width': isSelected ? 2.6 : 1.6,
+          class: 'node-card-bg',
+          filter: isCore || isSelected ? 'url(#glow-cyan)' : 'none',
+        }));
+
+        g.appendChild(createSvgEl('circle', {
+          cx: -w / 2 + 16,
+          cy: 0,
+          r: 15,
+          fill: 'rgba(56, 189, 248, 0.12)',
+          stroke: 'rgba(148, 163, 184, 0.2)',
+        }));
+
+        const iconTxt = createSvgEl('text', {
+          x: -w / 2 + 16,
+          y: 5,
+          'text-anchor': 'middle',
+          'font-size': isCore ? '18' : '15',
+        });
+        iconTxt.textContent = node.icon || '🔌';
+        g.appendChild(iconTxt);
+
+        const label = node.name.length > 17 ? `${node.name.slice(0, 16)}…` : node.name;
+        const titleTxt = createSvgEl('text', {
+          x: -w / 2 + 38,
+          y: -4,
+          fill: '#f1f5f9',
+          'font-size': isCore ? '13' : '12',
+          'font-weight': '700',
+        });
+        titleTxt.textContent = label;
+        g.appendChild(titleTxt);
+
+        const subText =
+          node.status === 'sleeping'
+            ? 'SLEEPING'
+            : node.status === 'online'
+              ? `${node.latencyMs ?? 0}ms • ONLINE`
+              : node.status.toUpperCase();
+        const subTxt = createSvgEl('text', {
+          x: -w / 2 + 38,
+          y: 13,
+          fill: color,
+          'font-size': '10',
+          'font-weight': '700',
+          'font-family': 'ui-monospace, monospace',
+        });
+        subTxt.textContent = subText;
+        g.appendChild(subTxt);
+
+        g.addEventListener('mousedown', (ev) => startDrag(ev, node.id));
+        g.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          if (!dragState || !dragState.moved) {
+            selectNode(node.id);
+          }
+        });
+
+        nodesLayer.appendChild(g);
+      }
+    }
+
+    function clientToSvg(clientX, clientY) {
+      const svg = document.getElementById('mindmap');
+      const rect = svg.getBoundingClientRect();
+      return {
+        x: ((clientX - rect.left) / rect.width) * SVG_W,
+        y: ((clientY - rect.top) / rect.height) * SVG_H,
+      };
+    }
+
+    function startDrag(ev, nodeId) {
+      const pt = clientToSvg(ev.clientX, ev.clientY);
+      const pos = positions[nodeId] || { x: SVG_W / 2, y: SVG_H / 2 };
+      dragState = {
+        nodeId,
+        offsetX: pos.x - pt.x,
+        offsetY: pos.y - pt.y,
+        moved: false,
+      };
+    }
+
+    window.addEventListener('mousemove', (ev) => {
+      if (!dragState) return;
+      const pt = clientToSvg(ev.clientX, ev.clientY);
+      dragState.moved = true;
+      positions[dragState.nodeId] = {
+        x: Math.round(Math.max(95, Math.min(SVG_W - 95, pt.x + dragState.offsetX))),
+        y: Math.round(Math.max(45, Math.min(SVG_H - 45, pt.y + dragState.offsetY))),
+      };
+      renderGraph();
+    });
+
+    window.addEventListener('mouseup', () => {
+      if (dragState && dragState.moved) {
+        savePositions();
+      }
+      setTimeout(() => { dragState = null; }, 20);
+    });
+
+    function selectNode(nodeId) {
+      selectedNodeId = nodeId;
+      renderGraph();
+      renderInspector();
+    }
+
+    function renderInspector() {
+      const container = document.getElementById('inspector-body');
+      if (!topology || !selectedNodeId) return;
+      const node = topology.nodes.find((n) => n.id === selectedNodeId);
+      if (!node) return;
+
+      const statusCls = `status-${escapeHtml(node.status)}`;
+      const checkedStr = node.lastCheckedAt ? new Date(node.lastCheckedAt).toLocaleTimeString() : 'Never';
+      const alertChecked = node.alertEnabled ? 'checked' : '';
+
+      container.innerHTML = `
+        <div class="inspector-card">
+          <div class="inspector-head">
+            <div class="inspector-icon">${escapeHtml(node.icon || '🔌')}</div>
+            <div>
+              <div class="inspector-name">${escapeHtml(node.name)}</div>
+              <div class="inspector-cat">${escapeHtml(node.category.replace('_', ' '))} &bull; ${escapeHtml(node.probeType)}</div>
+            </div>
+          </div>
+          <div class="kv-grid">
+            <div class="kv-k">Status</div>
+            <div class="kv-v"><span class="status-badge ${statusCls}">${escapeHtml(node.status)}</span></div>
+            <div class="kv-k">Latency</div>
+            <div class="kv-v">${node.latencyMs !== null ? `${escapeHtml(node.latencyMs)} ms` : '—'}</div>
+            <div class="kv-k">Target</div>
+            <div class="kv-v">${escapeHtml(node.target)}</div>
+            <div class="kv-k">Detail</div>
+            <div class="kv-v">${escapeHtml(node.detail)}</div>
+            <div class="kv-k">Checked</div>
+            <div class="kv-v">${escapeHtml(checkedStr)}</div>
+          </div>
+          <label class="toggle-row" style="cursor:pointer;">
+            <span>Discord Outage Alert</span>
+            <input type="checkbox" ${alertChecked} onchange="toggleNodeAlert('${escapeHtml(node.id)}', this.checked)" />
+          </label>
+          ${node.custom ? `<button class="btn danger" style="width:100%;justify-content:center;" onclick="removeCustomNode('${escapeHtml(node.id)}')">🗑️ Remove Custom Node</button>` : ''}
+        </div>
+      `;
+    }
+
+    function renderHudAndIncidents() {
+      if (!topology) return;
+      document.getElementById('sum-total').textContent = topology.summary.total;
+      document.getElementById('sum-online').textContent = topology.summary.online;
+      document.getElementById('sum-offline').textContent = topology.summary.offline;
+      document.getElementById('sum-sleeping').textContent = topology.summary.sleeping;
+      document.getElementById('last-updated').textContent = topology.updatedAt
+        ? `Last probed ${new Date(topology.updatedAt).toLocaleTimeString()}`
+        : 'Initial probe pending...';
+
+      const dcBtn = document.getElementById('btn-discord');
+      if (topology.discordConfigured) {
+        dcBtn.className = 'btn discord-ok';
+        dcBtn.textContent = topology.alertsEnabled ? '💬 Discord Active' : '💬 Discord Paused';
+      } else {
+        dcBtn.className = 'btn discord-off';
+        dcBtn.textContent = '💬 Setup Discord';
+      }
+
+      const incList = document.getElementById('incidents-list');
+      if (!topology.incidents || topology.incidents.length === 0) {
+        incList.innerHTML = '<div style="color: var(--muted); font-size: 12px;">No outages or alerts recorded yet.</div>';
+      } else {
+        incList.innerHTML = topology.incidents
+          .slice(0, 12)
+          .map((inc) => `
+            <div class="incident-item ${escapeHtml(inc.type)}">
+              <div>${escapeHtml(inc.message)}</div>
+              <div class="incident-meta">
+                <span>${escapeHtml(new Date(inc.timestamp).toLocaleTimeString())}</span>
+                <span>${inc.discordSent ? 'Discord ✓' : 'Local log'}</span>
+              </div>
+            </div>
+          `)
+          .join('');
+      }
+    }
+
+    async function fetchTopology() {
+      try {
+        const res = await fetch('/api/monitor/topology');
+        if (!res.ok) return;
+        topology = await res.json();
+        renderHudAndIncidents();
+        renderGraph();
+        if (selectedNodeId) renderInspector();
+      } catch (err) {
+        console.error('Topology fetch failed:', err);
+      }
+    }
+
+    async function triggerProbe() {
+      const btn = document.getElementById('btn-refresh');
+      btn.disabled = true;
+      btn.textContent = '⏳ Probing...';
+      try {
+        const res = await fetch('/api/monitor/refresh', { method: 'POST' });
+        if (res.ok) {
+          topology = await res.json();
+          renderHudAndIncidents();
+          renderGraph();
+          if (selectedNodeId) renderInspector();
+          showToast('All nodes probed');
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '🔄 Probe Now';
+      }
+    }
+
+    async function toggleNodeAlert(nodeId, enabled) {
+      const res = await fetch('/api/monitor/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nodeAlertOverrides: { [nodeId]: enabled } }),
+      });
+      if (res.ok) {
+        topology = await res.json();
+        renderInspector();
+        showToast(enabled ? 'Discord alerts enabled for node' : 'Discord alerts muted for node');
+      }
+    }
+
+    async function removeCustomNode(nodeId) {
+      const res = await fetch(`/api/monitor/nodes/${encodeURIComponent(nodeId)}`, { method: 'DELETE' });
+      if (res.ok) {
+        topology = await res.json();
+        delete positions[nodeId];
+        savePositions();
+        selectedNodeId = null;
+        document.getElementById('inspector-body').innerHTML =
+          '<div class="inspector-card" style="color:var(--muted);font-size:12.5px;">Node removed.</div>';
+        renderHudAndIncidents();
+        renderGraph();
+        showToast('Custom node removed');
+      }
+    }
+
+    function openAddModal() {
+      const parentSel = document.getElementById('add-parent');
+      const nodes = topology?.nodes || [{ id: 'neptune-core', name: 'Neptune AI Core' }];
+      parentSel.innerHTML = nodes
+        .map((n) => `<option value="${escapeHtml(n.id)}">${escapeHtml(n.name)}</option>`)
+        .join('');
+      document.getElementById('add-modal').classList.add('open');
+    }
+
+    function openDiscordModal() {
+      if (topology) {
+        document.getElementById('dc-enabled').value = String(topology.alertsEnabled);
+        document.getElementById('dc-threshold').value = String(topology.failureThreshold || 2);
+        document.getElementById('dc-current-hint').textContent = topology.discordConfigured
+          ? `Configured: ${topology.discordWebhookMasked} (leave blank to keep existing)`
+          : 'Not configured yet';
+      }
+      document.getElementById('dc-webhook').value = '';
+      document.getElementById('discord-modal').classList.add('open');
+    }
+
+    function closeModals() {
+      document.getElementById('add-modal').classList.remove('open');
+      document.getElementById('discord-modal').classList.remove('open');
+    }
+
+    async function submitAddNode() {
+      const payload = {
+        name: document.getElementById('add-name').value.trim(),
+        category: document.getElementById('add-category').value,
+        probeType: document.getElementById('add-probe').value,
+        target: document.getElementById('add-target').value.trim(),
+        parentId: document.getElementById('add-parent').value,
+        icon: document.getElementById('add-icon').value.trim() || '🔌',
+        alertEnabled: true,
+      };
+      const res = await fetch('/api/monitor/nodes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || 'Failed to add node');
+        return;
+      }
+      topology = data;
+      closeModals();
+      document.getElementById('add-name').value = '';
+      document.getElementById('add-target').value = '';
+      renderHudAndIncidents();
+      renderGraph();
+      showToast('Node added and probed');
+    }
+
+    async function saveDiscordConfig() {
+      const urlVal = document.getElementById('dc-webhook').value.trim();
+      const payload = {
+        alertsEnabled: document.getElementById('dc-enabled').value === 'true',
+        failureThreshold: Number(document.getElementById('dc-threshold').value || 2),
+      };
+      if (urlVal) {
+        payload.discordWebhookUrl = urlVal;
+      }
+      const res = await fetch('/api/monitor/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || 'Invalid Discord webhook');
+        return;
+      }
+      topology = data;
+      closeModals();
+      renderHudAndIncidents();
+      showToast('Discord monitor settings saved');
+    }
+
+    async function sendTestDiscord() {
+      const urlVal = document.getElementById('dc-webhook').value.trim();
+      if (urlVal) {
+        await saveDiscordConfig();
+      }
+      const res = await fetch('/api/monitor/test-discord', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || 'Discord test failed');
+        return;
+      }
+      await fetchTopology();
+      showToast('Test embed sent to Discord!');
+    }
+
+    void fetchTopology();
+    setInterval(fetchTopology, 15000);
+  </script>
+</body>
+</html>

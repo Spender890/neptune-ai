@@ -5,6 +5,7 @@ import * as https from 'https';
 import type { FastifyError, FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { NeptuneEngine } from './engine';
 import type { AdhanConfig } from './adhan';
+import type { NodeCategory, ProbeType } from './monitor';
 
 export { NeptuneEngine, TOOL_SCHEMAS, loadConfigFromEnv } from './engine';
 
@@ -332,6 +333,85 @@ export function registerRoutes(fastify: FastifyInstance, engine: NeptuneEngine):
     }
   );
 
+  // Home Topology Mind-Map & Discord Outage Monitor
+  fastify.get('/api/monitor/topology', async () => engine.getMonitorTopology());
+
+  fastify.post('/api/monitor/refresh', async () => engine.refreshMonitor());
+
+  fastify.post(
+    '/api/monitor/config',
+    async (
+      request: FastifyRequest<{
+        Body: {
+          discordWebhookUrl?: string;
+          alertsEnabled?: boolean;
+          failureThreshold?: number;
+          nodeAlertOverrides?: Record<string, boolean>;
+        };
+      }>,
+      reply: FastifyReply
+    ) => {
+      try {
+        return engine.updateMonitorConfig(request.body || {});
+      } catch (err) {
+        return reply.status(400).send({
+          error: err instanceof Error ? err.message : 'Invalid monitor configuration',
+        });
+      }
+    }
+  );
+
+  fastify.post(
+    '/api/monitor/nodes',
+    async (
+      request: FastifyRequest<{
+        Body: {
+          name: string;
+          category: NodeCategory;
+          probeType: ProbeType;
+          target: string;
+          parentId?: string;
+          icon?: string;
+          alertEnabled?: boolean;
+        };
+      }>,
+      reply: FastifyReply
+    ) => {
+      try {
+        return await engine.addMonitorNode(request.body || ({} as never));
+      } catch (err) {
+        return reply.status(400).send({
+          error: err instanceof Error ? err.message : 'Failed to add monitor node',
+        });
+      }
+    }
+  );
+
+  fastify.delete(
+    '/api/monitor/nodes/:id',
+    async (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
+      const res = engine.deleteMonitorNode(request.params.id);
+      if (!res.removed) {
+        return reply.status(404).send({ error: 'Custom node not found' });
+      }
+      return res.topology;
+    }
+  );
+
+  fastify.post(
+    '/api/monitor/test-discord',
+    async (
+      request: FastifyRequest<{ Body: { message?: string } }>,
+      reply: FastifyReply
+    ) => {
+      const res = await engine.testMonitorDiscord(request.body?.message);
+      if (!res.ok) {
+        return reply.status(400).send({ ok: false, error: res.error || 'Discord test failed' });
+      }
+      return { ok: true };
+    }
+  );
+
   // In-Browser Voice Interaction (Whisper STT + Fast-Path/LLM + Piper TTS)
   fastify.post(
     '/api/voice/interact',
@@ -432,6 +512,7 @@ async function start(): Promise<void> {
     fastify.log.info(`Received ${signal}, closing gracefully...`);
     engine.agendaDaemon.stop();
     engine.adhanManager.stop();
+    engine.homeMonitor.stop();
     await fastify.close();
     process.exit(0);
   };
@@ -445,11 +526,13 @@ async function start(): Promise<void> {
   try {
     engine.agendaDaemon.start(3000);
     engine.adhanManager.start(15000);
+    engine.homeMonitor.start(30000);
     await fastify.listen({ port, host });
     fastify.log.info(`Neptune-AI Core Backend listening on http://${host}:${port}`);
   } catch (err) {
     engine.agendaDaemon.stop();
     engine.adhanManager.stop();
+    engine.homeMonitor.stop();
     fastify.log.error(err);
     process.exit(1);
   }
