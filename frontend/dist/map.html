@@ -618,7 +618,7 @@
   <script>
     const SVG_W = 1600;
     const SVG_H = 1000;
-    const STORAGE_POS_KEY = 'neptune_map_positions_v2';
+    const STORAGE_POS_KEY = 'neptune_map_positions_v3';
 
     let topology = null;
     let selectedNodeId = null;
@@ -675,8 +675,7 @@
     function computeDefaultPositions(nodes) {
       const presets = {
         'neptune-core': { x: 680, y: 500 },
-        'hub-smarthome': { x: 390, y: 240 },
-        'hub-intercom': { x: 390, y: 740 },
+        'hub-smarthome': { x: 360, y: 420 },
         'hub-ai': { x: 680, y: 790 },
         'hub-cctv': { x: 1010, y: 500 },
       };
@@ -702,9 +701,10 @@
         });
       };
 
-      placeStack('hub-smarthome', 125, 240, 86, 0);
-      placeStack('hub-intercom', 125, 740, 86, 0);
-      placeStack('hub-cctv', 1360, 500, 102, 75);
+      placeStack('hub-smarthome', 125, 420, 100, 0);
+      const cctvCount = nodes.filter((n) => n.parentId === 'hub-cctv').length;
+      const cctvStepY = Math.min(102, Math.floor(840 / Math.max(1, cctvCount - 1)));
+      placeStack('hub-cctv', 1360, 500, cctvStepY, 75);
 
       const aiChildren = nodes.filter((n) => n.parentId === 'hub-ai');
       const aiStepX = 195;
