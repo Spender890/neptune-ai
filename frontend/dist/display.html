@@ -3,210 +3,426 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Neptune-AI &bull; Wall Smart Display</title>
+  <title>Neptune-AI &bull; Ambient Wall Frame</title>
   <style>
     :root {
-      --bg: #0b1120;
-      --surface: #1e293b;
-      --surface-alt: #0f172a;
-      --border: #334155;
-      --accent: #2563eb;
-      --green: #10b981;
-      --amber: #f59e0b;
-      --red: #ef4444;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      padding: 18px 22px;
-      gap: 16px;
+      --bg: #0a0a0b;
+      --surface: #141417;
+      --surface-soft: rgba(20, 20, 23, 0.84);
+      --border: #27272c;
+      --amber: #e5a95c;
+      --amber-soft: rgba(229, 169, 92, 0.16);
+      --green: #34d399;
+      --text: #f5f5f4;
+      --muted: #a1a1aa;
     }
 
-    /* Top Bar */
-    .top-bar {
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      overflow: hidden;
+      position: relative;
+      user-select: none;
+    }
+
+    /* Ambient Gallery Layer */
+    .gallery-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      overflow: hidden;
+      background: var(--bg);
+    }
+    .gallery-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0;
+      transform: scale(1.04);
+      transition: opacity 1.8s ease, transform 18s ease-out;
+    }
+    .gallery-img.active {
+      opacity: 0.56;
+      transform: scale(1);
+    }
+    body.night-dim .gallery-img.active { opacity: 0.16; }
+    body.matte-only .gallery-img.active { opacity: 0; }
+
+    .gallery-vignette {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background:
+        linear-gradient(180deg, rgba(10, 10, 11, 0.55) 0%, rgba(10, 10, 11, 0.18) 38%, rgba(10, 10, 11, 0.88) 100%),
+        radial-gradient(circle at 15% 88%, rgba(10, 10, 11, 0.82) 0%, transparent 55%);
+    }
+
+    /* Main Frame */
+    .frame {
+      position: relative;
+      z-index: 2;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: clamp(18px, 3vw, 34px);
+    }
+
+    /* Minimal Top Bar */
+    .top-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-      border-bottom: 1px solid var(--border);
-      padding-bottom: 12px;
     }
-    .brand {
-      display: flex;
+    .status-chip {
+      display: inline-flex;
       align-items: center;
-      gap: 12px;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      letter-spacing: 0.03em;
     }
-    .brand-dot {
-      width: 11px;
-      height: 11px;
+    .status-dot {
+      width: 7px;
+      height: 7px;
       border-radius: 50%;
       background: var(--green);
     }
-    .brand h1 { font-size: 1.15rem; font-weight: 700; }
-    .nav-actions {
+
+    .menu-wrap { position: relative; }
+    .icon-btn {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface-soft);
+      color: var(--text);
+      font-size: 16px;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    .icon-btn:hover { border-color: var(--amber); }
+
+    .menu-popover {
+      position: absolute;
+      right: 0;
+      top: 48px;
+      width: 230px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 8px;
+      display: none;
+      flex-direction: column;
+      gap: 4px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+      z-index: 40;
+    }
+    .menu-popover.open { display: flex; }
+    .menu-item {
       display: flex;
       align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .btn {
-      padding: 8px 14px;
-      border-radius: 10px;
-      border: 1px solid var(--border);
-      background: var(--surface);
+      justify-content: space-between;
+      padding: 10px 12px;
+      border-radius: 9px;
+      border: none;
+      background: transparent;
       color: var(--text);
       font-size: 13px;
       font-weight: 600;
       text-decoration: none;
       cursor: pointer;
-      display: inline-flex;
+      text-align: left;
+    }
+    .menu-item:hover { background: rgba(255, 255, 255, 0.06); }
+
+    /* Bottom Hero + Controls */
+    .bottom-row {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+
+    .hero-left {
+      max-width: 640px;
+    }
+    .clock-hero {
+      font-size: clamp(3.6rem, 9vw, 6.2rem);
+      font-weight: 300;
+      letter-spacing: -0.04em;
+      line-height: 0.95;
+      font-variant-numeric: tabular-nums;
+      color: #ffffff;
+    }
+    .meta-line {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+      font-size: clamp(0.95rem, 1.8vw, 1.15rem);
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .weather-pill {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    /* 5-Prayer Timeline */
+    .prayer-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 18px;
+      flex-wrap: wrap;
+    }
+    .prayer-chip {
+      padding: 6px 11px;
+      border-radius: 9px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
       align-items: center;
       gap: 6px;
     }
-    .btn:hover { border-color: var(--accent); }
-    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .prayer-chip.is-next {
+      border-color: var(--amber);
+      background: var(--amber-soft);
+      color: var(--amber);
+      font-weight: 700;
+    }
+    .prayer-chip .pt { font-family: ui-monospace, monospace; }
 
-    /* Ask Bar */
-    .ask-bar {
-      display: flex;
-      gap: 10px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 10px 12px;
-    }
-    .ask-bar input {
-      flex: 1;
-      background: var(--surface-alt);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 14px;
-      color: var(--text);
-      font-size: 15px;
-      outline: none;
-    }
-    .ask-bar input:focus { border-color: var(--accent); }
-
-    /* Main Ambient Grid */
-    .grid {
-      flex: 1;
-      display: grid;
-      grid-template-columns: 1.25fr 1fr 1fr;
-      gap: 16px;
-    }
-    @media (max-width: 980px) {
-      .grid { grid-template-columns: 1fr; }
-    }
-
-    .tile {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 18px;
+    /* Bottom-Right Dock */
+    .dock-right {
       display: flex;
       flex-direction: column;
+      align-items: flex-end;
       gap: 12px;
     }
-    .tile-title {
-      font-size: 12px;
+    .timers-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      align-items: flex-end;
+    }
+    .timer-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      padding: 8px 14px;
+      border-radius: 11px;
+      background: var(--surface);
+      border: 1px solid var(--amber);
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+    .timer-cd { font-family: ui-monospace, monospace; color: var(--amber); }
+
+    .dock-buttons {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .pill-btn {
+      height: 48px;
+      padding: 0 16px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-soft);
+      color: var(--text);
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      transition: border-color 0.2s, transform 0.15s;
+    }
+    .pill-btn:hover { border-color: var(--amber); transform: translateY(-1px); }
+
+    .voice-orb {
+      width: 58px;
+      height: 58px;
+      border-radius: 50%;
+      border: 1px solid rgba(229, 169, 92, 0.5);
+      background: var(--amber);
+      color: #0a0a0b;
+      font-size: 22px;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 10px 30px rgba(229, 169, 92, 0.28);
+      transition: transform 0.18s, background 0.18s;
+    }
+    .voice-orb:hover { transform: scale(1.05); }
+    .voice-orb.listening {
+      background: #ef4444;
+      color: #fff;
+      border-color: #fca5a5;
+      animation: orbPulse 1.2s infinite;
+    }
+    @keyframes orbPulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.08); }
+    }
+
+    /* Animated Voice Waveform */
+    .waveform {
+      position: fixed;
+      left: 50%;
+      bottom: 14px;
+      transform: translateX(-50%);
+      z-index: 30;
+      display: none;
+      align-items: center;
+      gap: 4px;
+      height: 26px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--amber);
+    }
+    .waveform.active { display: flex; }
+    .wave-bar {
+      width: 3px;
+      height: 8px;
+      border-radius: 3px;
+      background: var(--amber);
+      animation: wave 0.8s ease-in-out infinite;
+    }
+    .wave-bar:nth-child(2) { animation-delay: 0.12s; }
+    .wave-bar:nth-child(3) { animation-delay: 0.24s; }
+    .wave-bar:nth-child(4) { animation-delay: 0.36s; }
+    .wave-bar:nth-child(5) { animation-delay: 0.48s; }
+    @keyframes wave {
+      0%, 100% { height: 6px; }
+      50% { height: 18px; }
+    }
+
+    /* Spotlight Prompt Modal */
+    .spotlight-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 5, 7, 0.72);
+      display: none;
+      align-items: flex-start;
+      justify-content: center;
+      padding-top: 16vh;
+      z-index: 50;
+    }
+    .spotlight-backdrop.open { display: flex; }
+    .spotlight-box {
+      width: min(92vw, 620px);
+      background: var(--surface);
+      border: 1px solid var(--amber);
+      border-radius: 16px;
+      padding: 12px;
+      display: flex;
+      gap: 10px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
+    }
+    .spotlight-box input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      font-size: 16px;
+      padding: 8px 10px;
+      outline: none;
+    }
+
+    /* Slide-over Lists & Routines Drawer */
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 5, 7, 0.65);
+      display: none;
+      justify-content: flex-end;
+      z-index: 45;
+    }
+    .drawer-backdrop.open { display: flex; }
+    .drawer {
+      width: min(92vw, 380px);
+      height: 100%;
+      background: var(--surface);
+      border-left: 1px solid var(--border);
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      overflow-y: auto;
+    }
+    .drawer-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 15px;
+      font-weight: 700;
+    }
+    .section-lbl {
+      font-size: 11px;
       text-transform: uppercase;
       letter-spacing: 0.08em;
       color: var(--muted);
       font-weight: 700;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
+      margin-bottom: 8px;
     }
-
-    .clock-big {
-      font-size: 3.4rem;
-      font-weight: 800;
-      letter-spacing: -0.03em;
-      line-height: 1;
-      font-variant-numeric: tabular-nums;
-    }
-    .date-sub {
-      font-size: 1rem;
-      color: var(--muted);
-      margin-top: 4px;
-    }
-
-    .weather-box {
-      background: var(--surface-alt);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-    .weather-temp { font-size: 2rem; font-weight: 800; }
-    .weather-meta { font-size: 13px; color: var(--muted); text-align: right; }
-
-    .routine-row {
+    .routine-grid {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: 1fr 1fr;
       gap: 8px;
     }
     .routine-btn {
-      padding: 11px 8px;
+      padding: 11px 10px;
       border-radius: 10px;
       border: 1px solid var(--border);
-      background: var(--surface-alt);
+      background: #0d0d10;
       color: var(--text);
       font-size: 13px;
       font-weight: 600;
       cursor: pointer;
-      text-align: center;
     }
-    .routine-btn:hover { border-color: var(--accent); background: #172554; }
+    .routine-btn:hover { border-color: var(--amber); }
 
-    .item-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      overflow-y: auto;
-      max-height: 240px;
-    }
+    .item-list { display: flex; flex-direction: column; gap: 7px; }
     .item-row {
       display: flex;
-      align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      background: var(--surface-alt);
+      align-items: center;
+      padding: 9px 11px;
+      border-radius: 9px;
+      background: #0d0d10;
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 9px 12px;
-      font-size: 13.5px;
+      font-size: 13px;
+      cursor: pointer;
     }
-    .item-row.done span { text-decoration: line-through; color: var(--muted); }
+    .item-row.done span:first-child { text-decoration: line-through; color: var(--muted); }
 
-    .timer-pill {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      background: #172554;
-      border: 1px solid var(--accent);
-      border-radius: 10px;
-      padding: 10px 14px;
-      font-size: 14px;
-      font-weight: 700;
-    }
-    .timer-cd { font-family: monospace; font-size: 1.15rem; color: #93c5fd; }
-
-    /* Visual Answer Overlay */
+    /* Architectural Visual Answer Overlay */
     .answer-overlay {
       position: fixed;
       inset: 0;
-      background: rgba(2, 6, 23, 0.86);
+      background: rgba(6, 6, 8, 0.84);
       display: none;
       align-items: center;
       justify-content: center;
@@ -216,144 +432,167 @@
     .answer-overlay.open { display: flex; }
     .answer-card {
       width: 100%;
-      max-width: 860px;
+      max-width: 880px;
       background: var(--surface);
-      border: 1px solid var(--accent);
+      border: 1px solid var(--border);
       border-radius: 20px;
       overflow: hidden;
       display: grid;
       grid-template-columns: 1fr 1.2fr;
-      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+      box-shadow: 0 30px 80px rgba(0, 0, 0, 0.8);
     }
     .answer-card.no-img { grid-template-columns: 1fr; max-width: 640px; }
     @media (max-width: 760px) {
       .answer-card { grid-template-columns: 1fr; }
     }
     .answer-img-wrap {
-      background: #020617;
+      background: #050506;
+      min-height: 260px;
+      max-height: 450px;
       display: flex;
       align-items: center;
       justify-content: center;
-      min-height: 260px;
-      max-height: 440px;
     }
-    .answer-img-wrap img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      display: block;
-    }
+    .answer-img-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .answer-body {
-      padding: 24px;
+      padding: 26px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      gap: 14px;
+      gap: 16px;
     }
     .answer-tag {
       font-size: 11px;
       text-transform: uppercase;
-      letter-spacing: 0.08em;
-      color: #60a5fa;
+      letter-spacing: 0.09em;
+      color: var(--amber);
       font-weight: 700;
     }
-    .answer-title { font-size: 1.6rem; font-weight: 800; line-height: 1.2; }
-    .answer-speech { font-size: 1.05rem; color: #e2e8f0; line-height: 1.55; }
+    .answer-title { font-size: 1.65rem; font-weight: 700; line-height: 1.2; margin-top: 4px; }
+    .answer-speech { font-size: 1.05rem; color: #e4e4e7; line-height: 1.55; margin-top: 10px; }
     .facts-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 8px;
+      margin-top: 14px;
     }
     .fact-box {
-      background: var(--surface-alt);
+      background: #0d0d10;
       border: 1px solid var(--border);
       border-radius: 9px;
-      padding: 8px 10px;
+      padding: 9px 11px;
       font-size: 12px;
     }
     .fact-k { color: var(--muted); font-size: 11px; }
-    .fact-v { font-weight: 700; margin-top: 2px; }
+    .fact-v { font-weight: 600; margin-top: 2px; }
+    .btn-amber {
+      padding: 9px 16px;
+      border-radius: 10px;
+      border: none;
+      background: var(--amber);
+      color: #0a0a0b;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
   </style>
 </head>
 <body>
-  <header class="top-bar">
-    <div class="brand">
-      <span class="brand-dot"></span>
-      <h1>Neptune-AI Smart Display</h1>
-    </div>
-    <div class="nav-actions">
-      <button class="btn primary" id="btn-autospeak" onclick="toggleAutoSpeak()">&#128266; Auto-Speak: ON</button>
-      <button class="btn" onclick="enableWallKiosk()">&#128421;&#65039; Fullscreen &amp; Keep Awake</button>
-      <a class="btn" href="/">&#127897;&#65039; Cockpit</a>
-      <a class="btn" href="/map.html">&#128376;&#65039; Mind-Map</a>
-    </div>
-  </header>
+  <div class="gallery-layer">
+    <img class="gallery-img active" id="gal-a" alt="" />
+    <img class="gallery-img" id="gal-b" alt="" />
+  </div>
+  <div class="gallery-vignette"></div>
 
-  <form class="ask-bar" onsubmit="event.preventDefault(); askNeptune();">
-    <input id="ask-input" type="text" placeholder='Ask anything ("How tall is Mount Everest?", "Show me Burj Khalifa", "Good morning", "15 * 24")...' />
-    <button type="button" class="btn" id="btn-talk" onclick="toggleWallMic()">&#127897;&#65039; Talk</button>
-    <button type="submit" class="btn primary" id="btn-ask">&#128640; Ask Neptune</button>
-  </form>
-
-  <main class="grid">
-    <!-- Left Column: Clock, Weather, Next Adhan, Quick Routines -->
-    <section class="tile">
-      <div class="tile-title">
-        <span>Dubai, UAE</span>
-        <span id="health-pill">Home: --</span>
+  <div class="frame">
+    <div class="top-row">
+      <div class="status-chip">
+        <span class="status-dot"></span>
+        <span id="health-pill">Neptune &bull; Ready</span>
       </div>
+
+      <div class="menu-wrap">
+        <button class="icon-btn" onclick="toggleMenu(event)" title="Menu">&bull;&bull;&bull;</button>
+        <div class="menu-popover" id="menu-popover">
+          <button class="menu-item" id="btn-autospeak" onclick="toggleAutoSpeak()"><span>&#128266; Auto-Speak</span><span>ON</span></button>
+          <button class="menu-item" id="btn-gallery" onclick="toggleGallery()"><span>&#128444;&#65039; Ambient Gallery</span><span>ON</span></button>
+          <button class="menu-item" onclick="enableWallKiosk(); toggleMenu();"><span>&#128421;&#65039; Fullscreen &amp; Awake</span><span>&nearr;</span></button>
+          <a class="menu-item" href="/"><span>&#127897;&#65039; Open Cockpit</span><span>&rarr;</span></a>
+          <a class="menu-item" href="/map.html"><span>&#128376;&#65039; Home Mind-Map</span><span>&rarr;</span></a>
+        </div>
+      </div>
+    </div>
+
+    <div class="bottom-row">
+      <div class="hero-left">
+        <div class="clock-hero" id="wall-time">--:--</div>
+        <div class="meta-line">
+          <span id="wall-date">---</span>
+          <span>&bull;</span>
+          <span class="weather-pill" id="w-summary">Dubai --°C</span>
+        </div>
+        <div class="prayer-bar" id="prayer-bar"></div>
+      </div>
+
+      <div class="dock-right">
+        <div class="timers-stack" id="timers-box"></div>
+        <div class="dock-buttons">
+          <button class="pill-btn" onclick="toggleDrawer(true)">&#128203; Lists &amp; Routines</button>
+          <button class="pill-btn" onclick="openSpotlight()">&#8984; Ask</button>
+          <button class="voice-orb" id="btn-talk" onclick="toggleWallMic()" title="Tap to Speak">&#127897;&#65039;</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="waveform" id="waveform">
+    <span class="wave-bar"></span>
+    <span class="wave-bar"></span>
+    <span class="wave-bar"></span>
+    <span class="wave-bar"></span>
+    <span class="wave-bar"></span>
+  </div>
+
+  <!-- Spotlight Ask Modal -->
+  <div class="spotlight-backdrop" id="spotlight" onclick="if (event.target === this) closeSpotlight()">
+    <form class="spotlight-box" onsubmit="event.preventDefault(); askNeptune();">
+      <input id="ask-input" type="text" placeholder='Ask anything ("How tall is Mount Everest?", "Good morning", "Set timer 5m")...' />
+      <button type="submit" class="btn-amber" id="btn-ask">Ask</button>
+    </form>
+  </div>
+
+  <!-- Lists & Routines Drawer -->
+  <div class="drawer-backdrop" id="drawer-backdrop" onclick="if (event.target === this) toggleDrawer(false)">
+    <aside class="drawer">
+      <div class="drawer-head">
+        <span>Lists &amp; Routines</span>
+        <button class="icon-btn" style="width:32px;height:32px;" onclick="toggleDrawer(false)">&times;</button>
+      </div>
+
       <div>
-        <div class="clock-big" id="wall-time">--:--</div>
-        <div class="date-sub" id="wall-date">---</div>
-      </div>
-
-      <div class="weather-box" id="weather-box">
-        <div>
-          <div class="weather-temp" id="w-temp">--&deg;C</div>
-          <div style="font-size:13px;color:var(--muted);" id="w-cond">Loading weather...</div>
+        <div class="section-lbl">Routines</div>
+        <div class="routine-grid">
+          <button class="routine-btn" onclick="runQuickCmd('good morning'); toggleDrawer(false);">&#9728;&#65039; Morning</button>
+          <button class="routine-btn" onclick="runQuickCmd('movie time'); toggleDrawer(false);">&#127916; Movie Time</button>
+          <button class="routine-btn" onclick="runQuickCmd('goodnight'); toggleDrawer(false);">&#127769; Goodnight</button>
+          <button class="routine-btn" onclick="runQuickCmd('set timer 5 minutes'); toggleDrawer(false);">&#9201;&#65039; 5m Timer</button>
         </div>
-        <div class="weather-meta" id="w-meta">High -- &bull; Low --</div>
       </div>
 
-      <div class="weather-box">
-        <div>
-          <div style="font-size:11px;color:var(--muted);text-transform:uppercase;">Next Prayer</div>
-          <div style="font-size:1.25rem;font-weight:700;" id="next-prayer-name">Loading...</div>
+      <div>
+        <div class="section-lbl" style="display:flex;justify-content:space-between;align-items:center;">
+          <span>Shopping &amp; To-Do</span>
+          <button class="routine-btn" style="padding:3px 8px;font-size:11px;" onclick="quickAddListPrompt()">+ Add</button>
         </div>
-        <div style="font-family:monospace;font-size:1.35rem;font-weight:700;color:#60a5fa;" id="next-prayer-time">--:--</div>
+        <div class="item-list" id="lists-box"></div>
       </div>
 
-      <div class="tile-title" style="margin-top:4px;"><span>Quick Routines</span></div>
-      <div class="routine-row">
-        <button class="routine-btn" onclick="runQuickCmd('good morning')">&#9728;&#65039; Morning</button>
-        <button class="routine-btn" onclick="runQuickCmd('movie time')">&#127916; Movie</button>
-        <button class="routine-btn" onclick="runQuickCmd('goodnight')">&#127769; Goodnight</button>
+      <div>
+        <div class="section-lbl">Upcoming Reminders</div>
+        <div class="item-list" id="reminders-box"></div>
       </div>
-    </section>
-
-    <!-- Middle Column: Shopping & To-Do Lists -->
-    <section class="tile">
-      <div class="tile-title">
-        <span>&#128722; Shopping &amp; To-Do Lists</span>
-        <button class="btn" style="padding:4px 9px;font-size:11px;" onclick="quickAddListPrompt()">+ Add</button>
-      </div>
-      <div class="item-list" id="lists-box">
-        <div style="color:var(--muted);font-size:13px;">No list items yet.</div>
-      </div>
-    </section>
-
-    <!-- Right Column: Visual Timers & Reminders -->
-    <section class="tile">
-      <div class="tile-title">
-        <span>&#9201;&#65039; Timers &amp; Reminders</span>
-        <button class="btn" style="padding:4px 9px;font-size:11px;" onclick="runQuickCmd('set timer 5 minutes')">+ 5m Timer</button>
-      </div>
-      <div id="timers-box" style="display:flex;flex-direction:column;gap:8px;"></div>
-      <div class="item-list" id="reminders-box">
-        <div style="color:var(--muted);font-size:13px;">No upcoming reminders.</div>
-      </div>
-    </section>
-  </main>
+    </aside>
+  </div>
 
   <!-- Visual Answer Card Overlay -->
   <div class="answer-overlay" id="answer-overlay" onclick="if (event.target === this) dismissCard()">
@@ -365,19 +604,31 @@
         <div>
           <div class="answer-tag" id="answer-tag">Neptune Answer</div>
           <div class="answer-title" id="answer-title">Title</div>
-          <p class="answer-speech" id="answer-speech" style="margin-top:10px;"></p>
-          <div class="facts-grid" id="answer-facts" style="margin-top:14px;"></div>
+          <p class="answer-speech" id="answer-speech"></p>
+          <div class="facts-grid" id="answer-facts"></div>
         </div>
-        <div style="display:flex;justify-content:flex-end;gap:8px;">
-          <button class="btn" onclick="speakCardNow()">&#128266; Speak Again</button>
-          <button class="btn primary" onclick="dismissCard()">Dismiss</button>
+        <div style="display:flex;justify-content:flex-end;gap:10px;">
+          <button class="pill-btn" style="height:38px;" onclick="speakCardNow()">&#128266; Replay</button>
+          <button class="btn-amber" onclick="dismissCard()">Dismiss</button>
         </div>
       </div>
     </div>
   </div>
 
   <script>
+    const GALLERY_PHOTOS = [
+      'https://images.unsplash.com/photo-1512453979798-5ea266f8880c?auto=format&fit=crop&w=1920&q=80',
+      'https://images.unsplash.com/photo-1509316975850-ff9c5deb0cd9?auto=format&fit=crop&w=1920&q=80',
+      'https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1920&q=80',
+      'https://images.unsplash.com/photo-1518780664697-55e3ad937233?auto=format&fit=crop&w=1920&q=80',
+      'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1920&q=80',
+    ];
+
+    let galleryIdx = 0;
+    let activeImgSlot = 'a';
+    let galleryEnabled = true;
     let displayState = null;
+    let prayerTimes = null;
     let lastCardId = null;
     let lastSpokenCardId = null;
     let autoSpeak = true;
@@ -389,6 +640,66 @@
     let isRecordingWall = false;
     let wakeLockObj = null;
 
+    function escapeHtml(value) {
+      return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function rotateGallery() {
+      if (!galleryEnabled) return;
+      const nextUrl = GALLERY_PHOTOS[galleryIdx % GALLERY_PHOTOS.length];
+      galleryIdx++;
+      const showEl = document.getElementById(activeImgSlot === 'a' ? 'gal-b' : 'gal-a');
+      const hideEl = document.getElementById(activeImgSlot === 'a' ? 'gal-a' : 'gal-b');
+      if (!showEl || !hideEl) return;
+      showEl.onload = () => {
+        showEl.classList.add('active');
+        hideEl.classList.remove('active');
+        activeImgSlot = activeImgSlot === 'a' ? 'b' : 'a';
+      };
+      showEl.src = nextUrl;
+    }
+
+    function toggleMenu(ev) {
+      if (ev) ev.stopPropagation();
+      document.getElementById('menu-popover')?.classList.toggle('open');
+    }
+
+    document.addEventListener('click', () => {
+      document.getElementById('menu-popover')?.classList.remove('open');
+    });
+
+    function toggleGallery() {
+      galleryEnabled = !galleryEnabled;
+      document.body.classList.toggle('matte-only', !galleryEnabled);
+      const btn = document.getElementById('btn-gallery');
+      if (btn) {
+        btn.innerHTML = `<span>&#128444;&#65039; Ambient Gallery</span><span>${galleryEnabled ? 'ON' : 'OFF'}</span>`;
+      }
+      if (galleryEnabled) rotateGallery();
+    }
+
+    function toggleDrawer(open) {
+      document.getElementById('drawer-backdrop')?.classList.toggle('open', open);
+    }
+
+    function openSpotlight() {
+      document.getElementById('spotlight')?.classList.add('open');
+      setTimeout(() => document.getElementById('ask-input')?.focus(), 50);
+    }
+
+    function closeSpotlight() {
+      document.getElementById('spotlight')?.classList.remove('open');
+    }
+
+    function setWaveform(active) {
+      document.getElementById('waveform')?.classList.toggle('active', active);
+    }
+
     function stopCurrentAudio() {
       if (currentAudio) {
         try {
@@ -397,14 +708,14 @@
         } catch {}
         currentAudio = null;
       }
+      if (!isRecordingWall) setWaveform(false);
     }
 
     function toggleAutoSpeak() {
       autoSpeak = !autoSpeak;
       const btn = document.getElementById('btn-autospeak');
       if (btn) {
-        btn.textContent = autoSpeak ? '🔊 Auto-Speak: ON' : '🔇 Auto-Speak: OFF';
-        btn.classList.toggle('primary', autoSpeak);
+        btn.innerHTML = `<span>${autoSpeak ? '&#128266;' : '&#128263;'} Auto-Speak</span><span>${autoSpeak ? 'ON' : 'OFF'}</span>`;
       }
       if (!autoSpeak) {
         speakSeq++;
@@ -428,9 +739,15 @@
         const url = URL.createObjectURL(blob);
         const audio = new Audio(url);
         currentAudio = audio;
-        audio.onended = () => URL.revokeObjectURL(url);
-        await audio.play().catch(() => undefined);
-      } catch (e) {}
+        setWaveform(true);
+        audio.onended = () => {
+          URL.revokeObjectURL(url);
+          if (currentAudio === audio) setWaveform(false);
+        };
+        await audio.play().catch(() => setWaveform(false));
+      } catch (e) {
+        setWaveform(false);
+      }
     }
 
     function speakCardNow() {
@@ -444,7 +761,8 @@
       if (isRecordingWall && wallMediaRecorder) {
         wallMediaRecorder.stop();
         isRecordingWall = false;
-        if (btn) btn.textContent = '⏳ Thinking...';
+        btn?.classList.remove('listening');
+        if (btn) btn.textContent = '⏳';
         return;
       }
       try {
@@ -456,6 +774,7 @@
         };
         wallMediaRecorder.onstop = async () => {
           stream.getTracks().forEach((t) => t.stop());
+          setWaveform(false);
           const blob = new Blob(wallAudioChunks, { type: 'audio/webm' });
           const reader = new FileReader();
           reader.onloadend = async () => {
@@ -478,87 +797,94 @@
                 const audio = new Audio(`data:audio/wav;base64,${data.audio}`);
                 if (mySeq === speakSeq) {
                   currentAudio = audio;
-                  void audio.play().catch(() => undefined);
+                  setWaveform(true);
+                  audio.onended = () => {
+                    if (currentAudio === audio) setWaveform(false);
+                  };
+                  void audio.play().catch(() => setWaveform(false));
                 }
               }
             } finally {
               suppressNextCardSpeak = false;
-              if (btn) btn.textContent = '🎙️ Talk';
+              if (btn) btn.textContent = '🎙️';
             }
           };
           reader.readAsDataURL(blob);
         };
         wallMediaRecorder.start();
         isRecordingWall = true;
-        if (btn) btn.textContent = '⏹️ Stop';
+        btn?.classList.add('listening');
+        setWaveform(true);
+        if (btn) btn.textContent = '⏹️';
       } catch (e) {
-        if (btn) btn.textContent = '🎙️ Talk';
+        setWaveform(false);
+        if (btn) btn.textContent = '🎙️';
       }
-    }
-
-    function escapeHtml(value) {
-      return String(value ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
     }
 
     function tickClock() {
       const now = new Date();
-      document.getElementById('wall-time').textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      document.getElementById('wall-date').textContent = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+      document.getElementById('wall-time').textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+      document.getElementById('wall-date').textContent = now.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+      const hr = now.getHours();
+      document.body.classList.toggle('night-dim', hr >= 23 || hr < 6);
 
       if (displayState && Array.isArray(displayState.timers)) {
         const tBox = document.getElementById('timers-box');
-        if (displayState.timers.length === 0) {
-          tBox.innerHTML = '';
-        } else {
-          tBox.innerHTML = displayState.timers
-            .map((t) => {
-              const rem = Math.max(0, Math.ceil((t.endsAt - Date.now()) / 1000));
-              const m = String(Math.floor(rem / 60)).padStart(2, '0');
-              const s = String(rem % 60).padStart(2, '0');
-              return `<div class="timer-pill"><span>&#9201; ${escapeHtml(t.label)}</span><span class="timer-cd">${rem === 0 ? 'DONE!' : `${m}:${s}`}</span></div>`;
-            })
-            .join('');
-        }
+        tBox.innerHTML = displayState.timers
+          .map((t) => {
+            const rem = Math.max(0, Math.ceil((t.endsAt - Date.now()) / 1000));
+            const m = String(Math.floor(rem / 60)).padStart(2, '0');
+            const s = String(rem % 60).padStart(2, '0');
+            return `<div class="timer-pill"><span>&#9201; ${escapeHtml(t.label)}</span><span class="timer-cd">${rem === 0 ? 'DONE' : `${m}:${s}`}</span></div>`;
+          })
+          .join('');
       }
+    }
+
+    function renderPrayerTimeline() {
+      const bar = document.getElementById('prayer-bar');
+      if (!bar || !prayerTimes) return;
+      const nextKey = displayState?.nextPrayer?.key;
+      const order = [
+        ['fajr', 'Fajr'],
+        ['dhuhr', 'Dhuhr'],
+        ['asr', 'Asr'],
+        ['maghrib', 'Maghrib'],
+        ['isha', 'Isha'],
+      ];
+      bar.innerHTML = order
+        .filter(([k]) => prayerTimes[k])
+        .map(([k, lbl]) => {
+          const isNext = k === nextKey;
+          return `<div class="prayer-chip ${isNext ? 'is-next' : ''}"><span>${escapeHtml(lbl)}</span><span class="pt">${escapeHtml(prayerTimes[k])}</span></div>`;
+        })
+        .join('');
     }
 
     function renderDisplayState() {
       if (!displayState) return;
       const w = displayState.weather;
       if (w) {
-        document.getElementById('w-temp').textContent = `${w.tempC}°C`;
-        document.getElementById('w-cond').textContent = w.condition;
-        document.getElementById('w-meta').textContent = `H: ${w.highC}° • L: ${w.lowC}° • ${w.humidity}% RH`;
-      }
-      const np = displayState.nextPrayer;
-      if (np) {
-        document.getElementById('next-prayer-name').textContent = np.label || np.name || 'Next Prayer';
-        document.getElementById('next-prayer-time').textContent = np.time;
+        document.getElementById('w-summary').textContent = `${w.tempC}°C · ${w.condition} · H:${w.highC}° L:${w.lowC}°`;
       }
       if (displayState.monitorSummary) {
         const s = displayState.monitorSummary;
-        document.getElementById('health-pill').textContent = `Home: ${s.online}/${s.total} Online`;
+        document.getElementById('health-pill').textContent = `Neptune · ${s.online}/${s.total} Online`;
       }
+      renderPrayerTimeline();
 
       const lBox = document.getElementById('lists-box');
-      const allItems = [
-        ...(displayState.lists?.shopping || []),
-        ...(displayState.lists?.todo || []),
-      ];
+      const allItems = [...(displayState.lists?.shopping || []), ...(displayState.lists?.todo || [])];
       if (allItems.length === 0) {
-        lBox.innerHTML = '<div style="color:var(--muted);font-size:13px;">No list items yet. Say "Add milk to shopping list".</div>';
+        lBox.innerHTML = '<div style="color:var(--muted);font-size:12.5px;">Empty. Say "Add milk to shopping list".</div>';
       } else {
         lBox.innerHTML = allItems
           .slice(0, 12)
           .map((item) => `
-            <div class="item-row ${item.done ? 'done' : ''}" onclick="toggleListItem('${escapeHtml(item.id)}')" style="cursor:pointer;">
+            <div class="item-row ${item.done ? 'done' : ''}" onclick="toggleListItem('${escapeHtml(item.id)}')">
               <span>${item.done ? '✅' : '⬜'} ${escapeHtml(item.text)}</span>
-              <span style="font-size:11px;color:var(--muted);text-transform:uppercase;">${escapeHtml(item.listType)}</span>
+              <span style="font-size:10.5px;color:var(--muted);text-transform:uppercase;">${escapeHtml(item.listType)}</span>
             </div>
           `)
           .join('');
@@ -567,7 +893,7 @@
       const rBox = document.getElementById('reminders-box');
       const rems = displayState.reminders || [];
       if (rems.length === 0) {
-        rBox.innerHTML = '<div style="color:var(--muted);font-size:13px;">No upcoming reminders.</div>';
+        rBox.innerHTML = '<div style="color:var(--muted);font-size:12.5px;">No upcoming reminders.</div>';
       } else {
         rBox.innerHTML = rems
           .map((r) => `
@@ -614,13 +940,25 @@
       }
     }
 
+    async function fetchPrayerTimes() {
+      try {
+        const res = await fetch('/api/adhan/status');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.times) {
+          prayerTimes = data.times;
+          renderPrayerTimeline();
+        }
+      } catch {}
+    }
+
     async function fetchDisplayState() {
       try {
         const res = await fetch('/api/display/state');
         if (!res.ok) return;
         displayState = await res.json();
         renderDisplayState();
-      } catch (e) {}
+      } catch {}
     }
 
     async function runQuickCmd(text) {
@@ -640,7 +978,7 @@
       inp.value = '';
       if (askBtn) {
         askBtn.disabled = true;
-        askBtn.textContent = '⏳ Thinking...';
+        askBtn.textContent = '...';
       }
       try {
         const res = await fetch('/api/command', {
@@ -649,6 +987,7 @@
           body: JSON.stringify({ text }),
         });
         const data = await res.json().catch(() => ({}));
+        closeSpotlight();
         await fetchDisplayState();
         if (autoSpeak && data.speech && !displayState?.card) {
           void speakText(data.speech);
@@ -656,7 +995,7 @@
       } finally {
         if (askBtn) {
           askBtn.disabled = false;
-          askBtn.textContent = '🚀 Ask Neptune';
+          askBtn.textContent = 'Ask';
         }
       }
     }
@@ -702,8 +1041,12 @@
       } catch {}
     }
 
+    rotateGallery();
+    setInterval(rotateGallery, 90000);
     tickClock();
     setInterval(tickClock, 1000);
+    void fetchPrayerTimes();
+    setInterval(fetchPrayerTimes, 60000);
     void fetchDisplayState();
     setInterval(fetchDisplayState, 1500);
   </script>
