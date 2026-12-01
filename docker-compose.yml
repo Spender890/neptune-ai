@@ -80,7 +80,7 @@ services:
     image: rhasspy/wyoming-piper:1.6.2
     container_name: neptune-piper
     restart: unless-stopped
-    command: --voice ${PIPER_VOICE:-en_US-lessac-medium}
+    command: --voice ${PIPER_VOICE:-en_US-ryan-high}
     volumes:
       - neptune_piper_data:/data
     networks:

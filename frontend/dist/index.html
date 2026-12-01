@@ -918,11 +918,8 @@
         <button class="ctrl-btn" id="tv-mute-btn" style="flex: 0 0 75px;" onclick="tvSetVolume('mute')">Mute</button>
       </div>
 
-      <!-- TV Audio Speaker Routing -->
-      <div class="btn-group" style="margin-top: 0.75rem;">
-        <button class="ctrl-btn" id="btn-route-speakers" onclick="sendCommand('route tv audio through home speakers')">&#128266; House Speakers (ARC)</button>
-        <button class="ctrl-btn" id="btn-route-tv" onclick="sendCommand('switch tv audio back to tv speakers')">&#128250; TV Internal Speakers</button>
-      </div>
+      <!-- TV Audio Output -->
+      <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 0.75rem;">Audio Output: <strong>TV Internal Speakers</strong></div>
 
       <!-- Play Movie from Jellyfin -->
       <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.85rem; margin-bottom: 0.35rem;">Play Movie from Jellyfin:</div>
@@ -1295,7 +1292,7 @@
       </div>
       <div class="status-row">
         <span class="status-label">LG webOS TV:</span>
-        <span class="status-val">Full Source Grid &bull; ARC Sound Routing</span>
+        <span class="status-val">Full Source Grid &bull; TV Speakers</span>
       </div>
       <div class="status-row">
         <span class="status-label">Entertainment Server:</span>
@@ -1500,8 +1497,6 @@
     const tvVolSlider = document.getElementById('tv-vol-slider');
     const tvVolVal = document.getElementById('tv-vol-val');
     const tvMuteBtn = document.getElementById('tv-mute-btn');
-    const btnRouteSpeakers = document.getElementById('btn-route-speakers');
-    const btnRouteTv = document.getElementById('btn-route-tv');
 
     // Intercom & Door Elements
     const door1StatusPill = document.getElementById('door1-status-pill');
@@ -1728,11 +1723,7 @@
           tvSourceText.textContent = data.source || 'Live TV';
           tvPlayingText.textContent = data.title ? `"${data.title}"` : (currentTVPower === 'off' ? 'TV is powered off' : 'No media title');
 
-          const isArc = data.soundOutput === 'external_arc' || data.soundOutput === 'optical';
-          tvAudioText.textContent = isArc ? 'Whole-House Speakers (ARC)' : 'Internal TV Speakers';
-
-          btnRouteSpeakers.classList.toggle('active-output', isArc);
-          btnRouteTv.classList.toggle('active-output', !isArc);
+          tvAudioText.textContent = 'TV Internal Speakers';
 
           const isMuted = Boolean(data.isMuted);
           tvMuteBtn.textContent = isMuted ? 'Unmute' : 'Mute';

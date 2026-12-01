@@ -490,6 +490,26 @@ export function registerRoutes(fastify: FastifyInstance, engine: NeptuneEngine):
     return { success: true };
   });
 
+  fastify.post(
+    '/api/voice/speak',
+    async (request: FastifyRequest<{ Body: { text?: string } }>, reply: FastifyReply) => {
+      const text = typeof request.body?.text === 'string' ? request.body.text.trim() : '';
+      if (!text) {
+        return reply.status(400).send({ error: 'Missing text' });
+      }
+      try {
+        const wav = await engine.synthesizeTextToWav(text);
+        reply.header('Content-Type', 'audio/wav');
+        reply.header('Cache-Control', 'no-store');
+        return reply.send(wav);
+      } catch (err) {
+        return reply.status(503).send({
+          error: err instanceof Error ? err.message : 'TTS synthesis failed',
+        });
+      }
+    }
+  );
+
   fastify.get('/api/assistant/lists', async () => ({
     shopping: engine.brain.getLists('shopping'),
     todo: engine.brain.getLists('todo'),

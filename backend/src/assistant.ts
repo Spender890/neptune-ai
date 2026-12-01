@@ -308,22 +308,117 @@ export class NeptuneBrain {
     }
   }
 
+  // --- Safe Arithmetic Evaluator (no eval) ---
+  public tryEvaluateMath(text: string): { expr: string; result: number } | null {
+    let cleaned = text
+      .toLowerCase()
+      .replace(/^(?:what is|what's|calculate|compute|solve|evaluate)\s+/i, '')
+      .replace(/\bplus\b/g, '+')
+      .replace(/\bminus\b/g, '-')
+      .replace(/\btimes\b|\bmultiplied by\b|\bx\b/g, '*')
+      .replace(/\bdivided by\b|\bover\b/g, '/')
+      .replace(/\bmodulo\b|\bmod\b/g, '%')
+      .replace(/\bto the power of\b|\bpower\b/g, '^')
+      .replace(/[?,]/g, '')
+      .trim();
+
+    if (!/^[0-9+\-*/%^().\s]+$/.test(cleaned) || !/[+\-*/%^]/.test(cleaned)) {
+      return null;
+    }
+
+    const tokens = cleaned.match(/\d+(?:\.\d+)?|[+\-*/%^()]/g);
+    if (!tokens || tokens.length < 3) return null;
+
+    let pos = 0;
+    const peek = () => tokens[pos];
+    const consume = () => tokens[pos++];
+
+    const parseExpr = (): number => {
+      let val = parseTerm();
+      while (peek() === '+' || peek() === '-') {
+        const op = consume();
+        const rhs = parseTerm();
+        val = op === '+' ? val + rhs : val - rhs;
+      }
+      return val;
+    };
+
+    const parseTerm = (): number => {
+      let val = parsePower();
+      while (peek() === '*' || peek() === '/' || peek() === '%') {
+        const op = consume();
+        const rhs = parsePower();
+        if ((op === '/' || op === '%') && rhs === 0) throw new Error('Division by zero');
+        val = op === '*' ? val * rhs : op === '/' ? val / rhs : val % rhs;
+      }
+      return val;
+    };
+
+    const parsePower = (): number => {
+      const base = parseFactor();
+      if (peek() === '^') {
+        consume();
+        return Math.pow(base, parsePower());
+      }
+      return base;
+    };
+
+    const parseFactor = (): number => {
+      if (peek() === '+') {
+        consume();
+        return parseFactor();
+      }
+      if (peek() === '-') {
+        consume();
+        return -parseFactor();
+      }
+      if (peek() === '(') {
+        consume();
+        const v = parseExpr();
+        if (consume() !== ')') throw new Error('Mismatched parens');
+        return v;
+      }
+      const tok = consume();
+      const num = Number(tok);
+      if (!Number.isFinite(num)) throw new Error('Invalid number');
+      return num;
+    };
+
+    try {
+      const result = parseExpr();
+      if (pos !== tokens.length || !Number.isFinite(result)) return null;
+      return { expr: cleaned, result: Math.round(result * 10000) / 10000 };
+    } catch {
+      return null;
+    }
+  }
+
   // --- Live Web + Image Search (Wikipedia + DuckDuckGo, zero API keys) ---
   public async searchWebAndImage(query: string): Promise<WebSearchAnswer | null> {
-    const cleanQuery = query.trim();
+    const stripped = query
+      .trim()
+      .replace(/\?+$/, '')
+      .replace(
+        /^(?:can you tell me|could you tell me|tell me about|tell me|explain|define|show me|who is|who was|who are|what is|what was|what are|where is|where are|when was|when did|why is|why does|why do|how tall is|how big is|how old is|how far is|how many|how much|search for|search|look up)\s+/i,
+        '',
+      )
+      .replace(/^(?:a|an|the)\s+/i, '')
+      .trim();
+
+    const cleanQuery = stripped || query.trim();
     if (!cleanQuery) return null;
 
-    // 1. Wikipedia Opensearch + REST Summary (fast, crisp photo + concise answer)
+    // 1. Wikipedia Search (list=search handles full-sentence queries well) + REST Summary
     try {
-      const searchUrl = `https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(cleanQuery)}&limit=1&namespace=0&format=json`;
+      const searchUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(cleanQuery)}&srlimit=1&format=json`;
       const sRes = await performHttpRequest(searchUrl, {
         method: 'GET',
         headers: { 'User-Agent': 'NeptuneAI/1.0' },
         timeoutMs: 4500,
       });
       if (sRes.ok) {
-        const arr = JSON.parse(sRes.body) as [string, string[], string[], string[]];
-        const title = arr?.[1]?.[0];
+        const parsed = JSON.parse(sRes.body) as { query?: { search?: Array<{ title?: string }> } };
+        const title = parsed?.query?.search?.[0]?.title;
         if (title) {
           const sumUrl = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/\s+/g, '_'))}`;
           const sumRes = await performHttpRequest(sumUrl, {
@@ -365,14 +460,18 @@ export class NeptuneBrain {
         const d = JSON.parse(dRes.body) as {
           Heading?: string;
           AbstractText?: string;
+          Answer?: string;
           Image?: string;
           AbstractURL?: string;
+          RelatedTopics?: Array<{ Text?: string; Icon?: { URL?: string } }>;
         };
-        if (d.AbstractText) {
-          const img = d.Image ? (d.Image.startsWith('http') ? d.Image : `https://duckduckgo.com${d.Image}`) : '';
+        const textAns = (d.AbstractText || d.Answer || d.RelatedTopics?.[0]?.Text || '').trim();
+        if (textAns) {
+          const rawImg = d.Image || d.RelatedTopics?.[0]?.Icon?.URL || '';
+          const img = rawImg ? (rawImg.startsWith('http') ? rawImg : `https://duckduckgo.com${rawImg}`) : '';
           return {
             title: d.Heading || cleanQuery,
-            summary: d.AbstractText.split(/(?<=[.!?])\s+/).slice(0, 2).join(' '),
+            summary: textAns.split(/(?<=[.!?])\s+/).slice(0, 2).join(' '),
             imageUrl: img,
             sourceUrl: d.AbstractURL || '',
           };

@@ -1146,8 +1146,7 @@ export class NeptuneEngine {
     if (/^(?:movie\s+time|cinema\s+mode)$/i.test(trimmed)) {
       void this.webOSManager.powerOn().catch(() => undefined);
       void this.webOSManager.launchAppOrSource('Jellyfin').catch(() => undefined);
-      void this.webOSManager.routeAudioToHomeSpeakers().catch(() => undefined);
-      const speech = 'Movie time! Turning on the TV, launching Jellyfin, and routing audio to house speakers.';
+      const speech = 'Movie time! Turning on the TV and launching Jellyfin.';
       this.brain.pushDisplayCard({ type: 'routine', title: 'Movie Time', speech }, 20000);
       return { route: 'brain_routine', speech };
     }
@@ -1182,13 +1181,38 @@ export class NeptuneEngine {
       return { route: 'brain_weather', speech, weather: w };
     }
 
-    // 6. Live Web + Image Search
+    // 5.5 Date & Time
+    if (/\b(?:what time is it|current time|time now|what day is it|what(?:'s| is) the date|today(?:'s)? date)\b/i.test(trimmed)) {
+      const tz = this.adhanManager.getConfig().timezone || 'Asia/Dubai';
+      const now = new Date();
+      const timeStr = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(now);
+      const dateStr = new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(now);
+      const speech = `It is ${timeStr} on ${dateStr}.`;
+      this.brain.pushDisplayCard({ type: 'answer', title: timeStr, subtitle: dateStr, speech }, 20000);
+      return { route: 'brain_time', speech };
+    }
+
+    // 5.6 Calculator / Math
+    const mathRes = this.brain.tryEvaluateMath(trimmed);
+    if (mathRes) {
+      const speech = `${mathRes.expr} equals ${mathRes.result}.`;
+      this.brain.pushDisplayCard({ type: 'answer', title: `= ${mathRes.result}`, subtitle: mathRes.expr, speech }, 25000);
+      return { route: 'brain_math', speech };
+    }
+
+    // 6. Live Web + Image Search (Explicit queries or general questions)
     const webMatch = trimmed.match(
-      /^(?:show me|who is|who was|what is|what are|tell me about|search(?:\s+for)?|look up)\s+(.+)$/i,
+      /^(?:show me|who is|who was|who are|what is|what was|what are|where is|when was|why is|why does|how tall is|how big is|how old is|how far is|tell me about|explain|define|search(?:\s+for)?|look up)\s+(.+)$/i,
     );
-    if (webMatch) {
-      const showOnTv = /\bon tv\b/i.test(webMatch[1]);
-      const query = webMatch[1].replace(/\s+on tv$/i, '').trim();
+    const isGeneralQuestion =
+      Boolean(webMatch) ||
+      /\?$/.test(trimmed) ||
+      /^(?:who|what|when|where|why|how|which|is|are|can|do|does|tell|explain|define|show)\b/i.test(trimmed);
+
+    if (isGeneralQuestion) {
+      const rawTopic = webMatch ? webMatch[1] : trimmed;
+      const showOnTv = /\bon tv\b/i.test(rawTopic);
+      const query = rawTopic.replace(/\s+on tv$/i, '').trim();
       const answer = await this.brain.searchWebAndImage(query);
       if (answer) {
         this.brain.pushDisplayCard({
@@ -1211,6 +1235,12 @@ export class NeptuneEngine {
     }
 
     return null;
+  }
+
+  public async synthesizeTextToWav(text: string): Promise<Buffer> {
+    const clean = text.trim().slice(0, 500);
+    if (!clean) throw new Error('Text is required');
+    return synthesizeSpeechWyoming(clean);
   }
 
   public async handleCommand(body: {

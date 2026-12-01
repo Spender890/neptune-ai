@@ -282,15 +282,17 @@
       <h1>Neptune-AI Smart Display</h1>
     </div>
     <div class="nav-actions">
-      <button class="btn primary" onclick="enableWallKiosk()">&#128421;&#65039; Fullscreen &amp; Keep Awake</button>
+      <button class="btn primary" id="btn-autospeak" onclick="toggleAutoSpeak()">&#128266; Auto-Speak: ON</button>
+      <button class="btn" onclick="enableWallKiosk()">&#128421;&#65039; Fullscreen &amp; Keep Awake</button>
       <a class="btn" href="/">&#127897;&#65039; Cockpit</a>
       <a class="btn" href="/map.html">&#128376;&#65039; Mind-Map</a>
     </div>
   </header>
 
   <form class="ask-bar" onsubmit="event.preventDefault(); askNeptune();">
-    <input id="ask-input" type="text" placeholder='Ask anything ("Show me Burj Khalifa", "Good morning", "Add milk to shopping list", "Set timer 5 minutes")...' />
-    <button type="submit" class="btn primary">&#128640; Ask Neptune</button>
+    <input id="ask-input" type="text" placeholder='Ask anything ("How tall is Mount Everest?", "Show me Burj Khalifa", "Good morning", "15 * 24")...' />
+    <button type="button" class="btn" id="btn-talk" onclick="toggleWallMic()">&#127897;&#65039; Talk</button>
+    <button type="submit" class="btn primary" id="btn-ask">&#128640; Ask Neptune</button>
   </form>
 
   <main class="grid">
@@ -366,7 +368,8 @@
           <p class="answer-speech" id="answer-speech" style="margin-top:10px;"></p>
           <div class="facts-grid" id="answer-facts" style="margin-top:14px;"></div>
         </div>
-        <div style="display:flex;justify-content:flex-end;">
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button class="btn" onclick="speakCardNow()">&#128266; Speak Again</button>
           <button class="btn primary" onclick="dismissCard()">Dismiss</button>
         </div>
       </div>
@@ -376,7 +379,103 @@
   <script>
     let displayState = null;
     let lastCardId = null;
+    let lastSpokenCardId = null;
+    let autoSpeak = true;
+    let currentAudio = null;
+    let wallMediaRecorder = null;
+    let wallAudioChunks = [];
+    let isRecordingWall = false;
     let wakeLockObj = null;
+
+    function toggleAutoSpeak() {
+      autoSpeak = !autoSpeak;
+      const btn = document.getElementById('btn-autospeak');
+      if (btn) {
+        btn.textContent = autoSpeak ? '🔊 Auto-Speak: ON' : '🔇 Auto-Speak: OFF';
+        btn.classList.toggle('primary', autoSpeak);
+      }
+      if (!autoSpeak && currentAudio) {
+        currentAudio.pause();
+        currentAudio = null;
+      }
+    }
+
+    async function speakText(text) {
+      if (!text || !text.trim()) return;
+      try {
+        if (currentAudio) {
+          currentAudio.pause();
+          currentAudio = null;
+        }
+        const res = await fetch('/api/voice/speak', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: text.trim() }),
+        });
+        if (!res.ok) return;
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        currentAudio = audio;
+        audio.onended = () => URL.revokeObjectURL(url);
+        await audio.play().catch(() => undefined);
+      } catch (e) {}
+    }
+
+    function speakCardNow() {
+      if (displayState?.card?.speech) {
+        void speakText(displayState.card.speech);
+      }
+    }
+
+    async function toggleWallMic() {
+      const btn = document.getElementById('btn-talk');
+      if (isRecordingWall && wallMediaRecorder) {
+        wallMediaRecorder.stop();
+        isRecordingWall = false;
+        if (btn) btn.textContent = '⏳ Thinking...';
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        wallAudioChunks = [];
+        wallMediaRecorder = new MediaRecorder(stream);
+        wallMediaRecorder.ondataavailable = (e) => {
+          if (e.data.size > 0) wallAudioChunks.push(e.data);
+        };
+        wallMediaRecorder.onstop = async () => {
+          stream.getTracks().forEach((t) => t.stop());
+          const blob = new Blob(wallAudioChunks, { type: 'audio/webm' });
+          const reader = new FileReader();
+          reader.onloadend = async () => {
+            const b64 = String(reader.result || '').split(',')[1] || '';
+            try {
+              const res = await fetch('/api/voice/interact', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ audio: b64 }),
+              });
+              const data = await res.json();
+              await fetchDisplayState();
+              if (autoSpeak && data.audio) {
+                const audio = new Audio(`data:audio/wav;base64,${data.audio}`);
+                currentAudio = audio;
+                void audio.play().catch(() => undefined);
+                lastSpokenCardId = displayState?.card?.id || lastSpokenCardId;
+              }
+            } finally {
+              if (btn) btn.textContent = '🎙️ Talk';
+            }
+          };
+          reader.readAsDataURL(blob);
+        };
+        wallMediaRecorder.start();
+        isRecordingWall = true;
+        if (btn) btn.textContent = '⏹️ Stop';
+      } catch (e) {
+        if (btn) btn.textContent = '🎙️ Talk';
+      }
+    }
 
     function escapeHtml(value) {
       return String(value ?? '')
@@ -484,6 +583,10 @@
           ? card.facts.map((f) => `<div class="fact-box"><div class="fact-k">${escapeHtml(f.label)}</div><div class="fact-v">${escapeHtml(f.value)}</div></div>`).join('')
           : '';
         overlay.classList.add('open');
+        if (autoSpeak && card.speech && card.id !== lastSpokenCardId) {
+          lastSpokenCardId = card.id;
+          void speakText(card.speech);
+        }
       } else if (lastCardId !== null) {
         lastCardId = null;
         overlay.classList.remove('open');
@@ -510,10 +613,31 @@
 
     async function askNeptune() {
       const inp = document.getElementById('ask-input');
+      const askBtn = document.getElementById('btn-ask');
       const text = inp.value.trim();
       if (!text) return;
       inp.value = '';
-      await runQuickCmd(text);
+      if (askBtn) {
+        askBtn.disabled = true;
+        askBtn.textContent = '⏳ Thinking...';
+      }
+      try {
+        const res = await fetch('/api/command', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text }),
+        });
+        const data = await res.json().catch(() => ({}));
+        await fetchDisplayState();
+        if (autoSpeak && data.speech && !displayState?.card) {
+          void speakText(data.speech);
+        }
+      } finally {
+        if (askBtn) {
+          askBtn.disabled = false;
+          askBtn.textContent = '🚀 Ask Neptune';
+        }
+      }
     }
 
     async function dismissCard() {
