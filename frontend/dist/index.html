@@ -6,75 +6,245 @@
   <title>Neptune-AI — Cockpit, TV &amp; Intercom Gateway</title>
   <style>
     :root {
-      --bg: #070b12;
-      --card-bg: rgba(15, 23, 42, 0.85);
-      --card-border: rgba(255, 255, 255, 0.08);
-      --accent: #00d2ff;
-      --accent-glow: rgba(0, 210, 255, 0.35);
+      --bg: #0f172a;
+      --sidebar-bg: #0b1120;
+      --card-bg: #1e293b;
+      --card-border: #334155;
+      --accent: #2563eb;
+      --accent-glow: rgba(37, 99, 235, 0.25);
       --success: #10b981;
       --warning: #f59e0b;
       --danger: #ef4444;
-      --purple: #a855f7;
+      --purple: #7c3aed;
       --text: #f8fafc;
       --text-muted: #94a3b8;
-      --border-accent: rgba(0, 210, 255, 0.25);
+      --border-accent: #3b82f6;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       background-color: var(--bg);
-      background-image: radial-gradient(circle at 50% 15%, rgba(0, 210, 255, 0.08), transparent 55%);
       color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
       min-height: 100vh;
+    }
+    .app-shell {
+      display: flex;
+      min-height: 100vh;
+      width: 100%;
+    }
+    .sidebar {
+      width: 248px;
+      flex-shrink: 0;
+      background: var(--sidebar-bg);
+      border-right: 1px solid var(--card-border);
       display: flex;
       flex-direction: column;
-      align-items: center;
-      padding: 2rem 1rem;
+      padding: 1.25rem 0.9rem;
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      z-index: 40;
     }
-    .header {
-      text-align: center;
-      margin-bottom: 2rem;
+    .sidebar-brand {
+      padding: 0.25rem 0.5rem 1rem;
+      border-bottom: 1px solid var(--card-border);
+      margin-bottom: 0.9rem;
+    }
+    .sidebar-brand h1 {
+      font-size: 1.3rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+    .sidebar-brand .subtitle {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      margin-top: 0.2rem;
+    }
+    .sidebar-nav {
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+      flex: 1;
+    }
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      width: 100%;
+      padding: 0.65rem 0.8rem;
+      border: 1px solid transparent;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.87rem;
+      font-weight: 600;
+      text-align: left;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+    .nav-item:hover {
+      background: rgba(148, 163, 184, 0.1);
+      color: var(--text);
+    }
+    .nav-item.active {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
+    }
+    .sidebar-footer {
+      border-top: 1px solid var(--card-border);
+      padding-top: 0.8rem;
+      margin-top: 0.8rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+    }
+    .main-area {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.9rem 1.5rem;
+      background: var(--sidebar-bg);
+      border-bottom: 1px solid var(--card-border);
+      position: sticky;
+      top: 0;
+      z-index: 30;
+    }
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    .menu-toggle {
+      display: none;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      color: var(--text);
+      padding: 0.4rem 0.65rem;
+      border-radius: 8px;
+      font-size: 1rem;
+      cursor: pointer;
+    }
+    .page-heading {
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: var(--text);
     }
     .badge {
       display: inline-block;
-      padding: 0.35rem 0.85rem;
-      background: rgba(0, 210, 255, 0.1);
-      color: var(--accent);
-      border: 1px solid var(--border-accent);
-      border-radius: 9999px;
-      font-size: 0.75rem;
-      font-weight: 600;
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
-      margin-bottom: 0.75rem;
-    }
-    h1 {
-      font-size: 2.25rem;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-    }
-    .subtitle {
+      padding: 0.3rem 0.75rem;
+      background: var(--card-bg);
       color: var(--text-muted);
-      font-size: 0.95rem;
-      margin-top: 0.25rem;
+      border: 1px solid var(--card-border);
+      border-radius: 9999px;
+      font-size: 0.72rem;
+      font-weight: 600;
     }
     .dashboard {
       width: 100%;
-      max-width: 960px;
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 1.5rem;
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 1.5rem;
+      gap: 1.25rem;
     }
-    @media (max-width: 820px) {
-      .dashboard { grid-template-columns: 1fr; }
+    .card[data-page] { display: none; }
+    .card[data-page].page-active { display: block; grid-column: span 2; }
+    .interaction-panel.card[data-page].page-active { display: flex; grid-column: span 2; }
+    .dashboard[data-active-page="command"] .card[data-page="command"].page-active,
+    .dashboard[data-active-page="agenda"] .card[data-page="agenda"].page-active {
+      grid-column: span 1;
+    }
+    .sidebar-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.55);
+      z-index: 35;
+    }
+    @media (max-width: 900px) {
+      .sidebar {
+        position: fixed;
+        left: -260px;
+        transition: left 0.2s ease;
+      }
+      .sidebar.open { left: 0; }
+      .sidebar-backdrop.open { display: block; }
+      .menu-toggle { display: inline-flex; }
+      .dashboard { grid-template-columns: 1fr; padding: 1rem; }
+      .card[data-page].page-active,
+      .interaction-panel.card[data-page].page-active,
+      .dashboard[data-active-page="command"] .card[data-page="command"].page-active,
+      .dashboard[data-active-page="agenda"] .card[data-page="agenda"].page-active {
+        grid-column: span 1;
+      }
+    }
+    .preset-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 0.65rem;
+      margin-bottom: 1rem;
+    }
+    .preset-btn {
+      padding: 0.7rem 0.8rem;
+      border-radius: 10px;
+      border: 1px solid var(--card-border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .preset-btn:hover { border-color: var(--accent); }
+    .preset-swatch {
+      width: 14px;
+      height: 14px;
+      border-radius: 4px;
+      flex-shrink: 0;
+    }
+    .color-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+    }
+    .color-field {
+      background: var(--bg);
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      padding: 0.6rem 0.75rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.82rem;
+    }
+    .color-field input[type="color"] {
+      width: 34px;
+      height: 26px;
+      border: none;
+      background: transparent;
+      cursor: pointer;
     }
     .card {
       background: var(--card-bg);
       border: 1px solid var(--card-border);
-      border-radius: 16px;
-      padding: 1.5rem;
-      backdrop-filter: blur(14px);
-      box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+      border-radius: 14px;
+      padding: 1.4rem;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
       position: relative;
     }
     .card-title {
@@ -567,18 +737,43 @@
   </style>
 </head>
 <body>
-  <div class="header">
-    <div class="badge">Phase 7 Operational &bull; Smart Home, TV &amp; Intercom Gateway</div>
-    <h1>Neptune-AI</h1>
-    <div class="subtitle">Self-Hosted Neural Home Assistant &bull; Proxmox VM 101</div>
-    <div style="margin-top: 12px;">
-      <a href="/map.html" style="display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:999px;background:rgba(56,189,248,0.14);border:1px solid rgba(56,189,248,0.4);color:#38bdf8;text-decoration:none;font-size:12.5px;font-weight:600;">🕸️ Live Home Mind-Map &amp; Discord Monitor &rarr;</a>
-    </div>
-  </div>
+  <div class="sidebar-backdrop" id="sidebar-backdrop" onclick="toggleSidebar(false)"></div>
+  <div class="app-shell">
+    <aside class="sidebar" id="cockpit-sidebar">
+      <div class="sidebar-brand">
+        <h1 id="cockpit-brand-title">Neptune-AI</h1>
+        <div class="subtitle">Home Control Center</div>
+      </div>
 
-  <div class="dashboard">
+      <nav class="sidebar-nav">
+        <button class="nav-item active" data-nav="command" onclick="switchCockpitPage('command')">&#127897;&#65039; Command Center</button>
+        <button class="nav-item" data-nav="doors" onclick="switchCockpitPage('doors')">&#128682; Doors &amp; Intercom</button>
+        <button class="nav-item" data-nav="access" onclick="switchCockpitPage('access')">&#9995; Smart Access &amp; QR</button>
+        <button class="nav-item" data-nav="tv" onclick="switchCockpitPage('tv')">&#128250; Media &amp; TV</button>
+        <button class="nav-item" data-nav="adhan" onclick="switchCockpitPage('adhan')">&#128332; Adhan &amp; Prayer</button>
+        <button class="nav-item" data-nav="agenda" onclick="switchCockpitPage('agenda')">&#128197; Agenda &amp; Contacts</button>
+        <button class="nav-item" data-nav="telemetry" onclick="switchCockpitPage('telemetry')">&#128202; System Telemetry</button>
+        <button class="nav-item" data-nav="customize" onclick="switchCockpitPage('customize')">&#127912; Customize</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <a class="nav-item" href="/map.html">&#128376;&#65039; Home Mind-Map</a>
+        <a class="nav-item" href="/map.html?view=services">&#128640; Services Launcher</a>
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="menu-toggle" onclick="toggleSidebar()">&#9776;</button>
+          <span class="page-heading" id="active-page-heading">Command Center</span>
+        </div>
+        <div class="badge">Neptune Gateway &bull; Operational</div>
+      </header>
+
+      <div class="dashboard" id="cockpit-dashboard" data-active-page="command">
     <!-- PTT & Interactive Web Voice Assistant -->
-    <div class="card interaction-panel">
+    <div class="card interaction-panel page-active" data-page="command">
       <div class="mic-button" id="ptt-btn" title="Tap to Speak with Neptune (Browser Audio)">
         <svg id="mic-icon" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#00d2ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
@@ -602,7 +797,7 @@
     </div>
 
     <!-- Door Access (Home Assistant) Card (Dual Station Support) -->
-    <div class="card">
+    <div class="card" data-page="doors">
       <div class="card-title">
         <span>Door Access (Home Assistant)</span>
         <div style="display: flex; gap: 0.35rem;">
@@ -664,7 +859,7 @@
     </div>
 
     <!-- LG webOS TV Complete Dashboard -->
-    <div class="card">
+    <div class="card" data-page="tv">
       <div class="card-title">
         <span>LG webOS TV Control</span>
         <div style="display: flex; align-items: center; gap: 0.5rem;">
@@ -737,7 +932,7 @@
     </div>
 
     <!-- Dynamic Contacts & Phone Extensions -->
-    <div class="card">
+    <div class="card" data-page="agenda">
       <div class="card-title">
         <span>Contacts &amp; Phone Directory</span>
         <span id="contacts-count" class="latency-tag">0 Contacts</span>
@@ -790,7 +985,7 @@
     </div>
 
     <!-- Whole-House VLC-Telnet Speaker Broadcast -->
-    <div class="card">
+    <div class="card page-active" data-page="command">
       <div class="card-title">
         <span>Whole-House Speaker Broadcast</span>
         <span class="latency-tag">VLC-TELNET</span>
@@ -810,7 +1005,7 @@
     </div>
 
     <!-- Adhan & Prayer Times Card -->
-    <div class="card">
+    <div class="card" data-page="adhan">
       <div class="card-title">
         <span>&#128332; Adhan &amp; Prayer Times</span>
         <span id="adhan-next-pill" class="tv-pill pill-playing">LOADING...</span>
@@ -898,7 +1093,7 @@
     </div>
 
     <!-- Intercom Hand-Sign Passcode (MediaPipe Vision) Card -->
-    <div class="card">
+    <div class="card" data-page="access">
       <div class="card-title">
         <span>&#9995; Intercom Smart Access (3-Stage)</span>
         <span id="vision-status-pill" class="tv-pill pill-playing">LOADING...</span>
@@ -1023,7 +1218,7 @@
     </div>
 
     <!-- Universal Reminders & Agenda -->
-    <div class="card">
+    <div class="card" data-page="agenda">
       <div class="card-title">
         <span>Universal Agenda &amp; Reminders</span>
         <span id="reminders-count" class="latency-tag">0 Active</span>
@@ -1068,7 +1263,7 @@
     </div>
 
     <!-- Subsystem Health Telemetry -->
-    <div class="card">
+    <div class="card" data-page="telemetry">
       <div class="card-title">
         <span>Subsystem Telemetry</span>
         <span class="status-indicator"></span>
@@ -1106,9 +1301,185 @@
         <span class="status-val">Jellyfin Media Server</span>
       </div>
     </div>
+
+    <!-- Customize Cockpit Page -->
+    <div class="card" data-page="customize">
+      <div class="card-title">
+        <span>&#127912; Customize Cockpit</span>
+        <span class="latency-tag">Saved Locally</span>
+      </div>
+
+      <div style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 0.5rem;">Solid Color Presets:</div>
+      <div class="preset-grid">
+        <button class="preset-btn" onclick="applyThemePreset('slate')"><span class="preset-swatch" style="background:#2563eb;"></span>Slate Pro</button>
+        <button class="preset-btn" onclick="applyThemePreset('emerald')"><span class="preset-swatch" style="background:#059669;"></span>Obsidian Emerald</button>
+        <button class="preset-btn" onclick="applyThemePreset('indigo')"><span class="preset-swatch" style="background:#4f46e5;"></span>Midnight Indigo</button>
+        <button class="preset-btn" onclick="applyThemePreset('light')"><span class="preset-swatch" style="background:#f1f5f9;border:1px solid #94a3b8;"></span>Clean Light</button>
+      </div>
+
+      <div style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 0.5rem;">Custom Solid Colors:</div>
+      <div class="color-grid">
+        <label class="color-field"><span>Background</span><input type="color" id="cust-bg" value="#0f172a" oninput="previewCustomColors()" /></label>
+        <label class="color-field"><span>Sidebar</span><input type="color" id="cust-sidebar" value="#0b1120" oninput="previewCustomColors()" /></label>
+        <label class="color-field"><span>Card Surface</span><input type="color" id="cust-card" value="#1e293b" oninput="previewCustomColors()" /></label>
+        <label class="color-field"><span>Primary Accent</span><input type="color" id="cust-accent" value="#2563eb" oninput="previewCustomColors()" /></label>
+        <label class="color-field"><span>Text Color</span><input type="color" id="cust-text" value="#f8fafc" oninput="previewCustomColors()" /></label>
+      </div>
+
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 1rem;">
+        <div>
+          <div style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.25rem;">Dashboard Title:</div>
+          <input type="text" id="custom-title-input" class="text-input" style="width: 100%; padding: 0.5rem 0.65rem;" value="Neptune-AI" />
+        </div>
+        <div>
+          <div style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.25rem;">Default Landing Page:</div>
+          <select id="custom-default-page" class="select-input" style="width: 100%; padding: 0.5rem 0.65rem;">
+            <option value="command">Command Center</option>
+            <option value="doors">Doors &amp; Intercom</option>
+            <option value="access">Smart Access &amp; QR</option>
+            <option value="tv">Media &amp; TV</option>
+            <option value="adhan">Adhan &amp; Prayer</option>
+            <option value="agenda">Agenda &amp; Contacts</option>
+            <option value="telemetry">System Telemetry</option>
+          </select>
+        </div>
+      </div>
+
+      <div style="display: flex; gap: 0.6rem;">
+        <button class="btn-send" onclick="saveCustomTheme()" style="flex: 1; padding: 0.6rem;">Save &amp; Apply</button>
+        <button class="ctrl-btn" onclick="resetCustomTheme()" style="padding: 0.6rem 1rem;">Reset Default</button>
+      </div>
+    </div>
+      </div>
+    </div>
   </div>
 
   <script>
+    const COCKPIT_THEME_KEY = 'neptune_cockpit_theme_v1';
+    const PAGE_TITLES = {
+      command: 'Command Center',
+      doors: 'Doors & Intercom',
+      access: 'Smart Access & QR',
+      tv: 'Media & TV',
+      adhan: 'Adhan & Prayer',
+      agenda: 'Agenda & Contacts',
+      telemetry: 'System Telemetry',
+      customize: 'Customize Cockpit',
+    };
+    const THEME_PRESETS = {
+      slate: { bg: '#0f172a', sidebar: '#0b1120', card: '#1e293b', border: '#334155', accent: '#2563eb', text: '#f8fafc', muted: '#94a3b8' },
+      emerald: { bg: '#111315', sidebar: '#090a0c', card: '#1a1d21', border: '#2d333b', accent: '#059669', text: '#f8fafc', muted: '#9ca3af' },
+      indigo: { bg: '#0c1222', sidebar: '#070b16', card: '#162038', border: '#273554', accent: '#4f46e5', text: '#f8fafc', muted: '#94a3b8' },
+      light: { bg: '#f1f5f9', sidebar: '#ffffff', card: '#ffffff', border: '#cbd5e1', accent: '#2563eb', text: '#0f172a', muted: '#475569' },
+    };
+
+    function toggleSidebar(force) {
+      const sb = document.getElementById('cockpit-sidebar');
+      const bd = document.getElementById('sidebar-backdrop');
+      if (!sb || !bd) return;
+      const open = typeof force === 'boolean' ? force : !sb.classList.contains('open');
+      sb.classList.toggle('open', open);
+      bd.classList.toggle('open', open);
+    }
+
+    function switchCockpitPage(pageId) {
+      const valid = PAGE_TITLES[pageId] ? pageId : 'command';
+      const dash = document.getElementById('cockpit-dashboard');
+      if (dash) dash.setAttribute('data-active-page', valid);
+      document.querySelectorAll('.card[data-page]').forEach((el) => {
+        el.classList.toggle('page-active', el.getAttribute('data-page') === valid);
+      });
+      document.querySelectorAll('.nav-item[data-nav]').forEach((el) => {
+        el.classList.toggle('active', el.getAttribute('data-nav') === valid);
+      });
+      const heading = document.getElementById('active-page-heading');
+      if (heading) heading.textContent = PAGE_TITLES[valid];
+      toggleSidebar(false);
+    }
+
+    function applyCockpitTheme(theme) {
+      const root = document.documentElement.style;
+      if (theme.bg) root.setProperty('--bg', theme.bg);
+      if (theme.sidebar) root.setProperty('--sidebar-bg', theme.sidebar);
+      if (theme.card) root.setProperty('--card-bg', theme.card);
+      if (theme.border) root.setProperty('--card-border', theme.border);
+      if (theme.accent) root.setProperty('--accent', theme.accent);
+      if (theme.text) root.setProperty('--text', theme.text);
+      if (theme.muted) root.setProperty('--text-muted', theme.muted);
+      if (theme.title) {
+        const brand = document.getElementById('cockpit-brand-title');
+        if (brand) brand.textContent = theme.title;
+      }
+      const setVal = (id, v) => { const el = document.getElementById(id); if (el && v) el.value = v; };
+      setVal('cust-bg', theme.bg);
+      setVal('cust-sidebar', theme.sidebar);
+      setVal('cust-card', theme.card);
+      setVal('cust-accent', theme.accent);
+      setVal('cust-text', theme.text);
+      setVal('custom-title-input', theme.title || 'Neptune-AI');
+      setVal('custom-default-page', theme.defaultPage || 'command');
+    }
+
+    function applyThemePreset(key) {
+      const preset = THEME_PRESETS[key];
+      if (!preset) return;
+      applyCockpitTheme({
+        ...preset,
+        title: document.getElementById('custom-title-input')?.value || 'Neptune-AI',
+        defaultPage: document.getElementById('custom-default-page')?.value || 'command',
+      });
+    }
+
+    function previewCustomColors() {
+      applyCockpitTheme({
+        bg: document.getElementById('cust-bg')?.value,
+        sidebar: document.getElementById('cust-sidebar')?.value,
+        card: document.getElementById('cust-card')?.value,
+        accent: document.getElementById('cust-accent')?.value,
+        text: document.getElementById('cust-text')?.value,
+      });
+    }
+
+    function saveCustomTheme() {
+      const payload = {
+        bg: document.getElementById('cust-bg')?.value || '#0f172a',
+        sidebar: document.getElementById('cust-sidebar')?.value || '#0b1120',
+        card: document.getElementById('cust-card')?.value || '#1e293b',
+        border: '#334155',
+        accent: document.getElementById('cust-accent')?.value || '#2563eb',
+        text: document.getElementById('cust-text')?.value || '#f8fafc',
+        muted: '#94a3b8',
+        title: (document.getElementById('custom-title-input')?.value || 'Neptune-AI').trim() || 'Neptune-AI',
+        defaultPage: document.getElementById('custom-default-page')?.value || 'command',
+      };
+      if (payload.bg.toLowerCase() === '#f1f5f9') {
+        payload.border = '#cbd5e1';
+        payload.muted = '#475569';
+      }
+      localStorage.setItem(COCKPIT_THEME_KEY, JSON.stringify(payload));
+      applyCockpitTheme(payload);
+      resText.textContent = 'Cockpit theme & preferences saved.';
+    }
+
+    function resetCustomTheme() {
+      localStorage.removeItem(COCKPIT_THEME_KEY);
+      applyCockpitTheme({ ...THEME_PRESETS.slate, title: 'Neptune-AI', defaultPage: 'command' });
+      resText.textContent = 'Cockpit theme reset to Slate Pro default.';
+    }
+
+    (function loadCustomTheme() {
+      try {
+        const raw = localStorage.getItem(COCKPIT_THEME_KEY);
+        if (raw) {
+          const saved = JSON.parse(raw);
+          applyCockpitTheme(saved);
+          if (saved.defaultPage && PAGE_TITLES[saved.defaultPage]) {
+            switchCockpitPage(saved.defaultPage);
+          }
+        }
+      } catch (e) {}
+    })();
+
     const cmdInput = document.getElementById('cmd-input');
     const cmdSend = document.getElementById('cmd-send');
     const resText = document.getElementById('res-text');
