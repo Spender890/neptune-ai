@@ -17,6 +17,7 @@ export interface MonitorNodeConfig {
   target: string;
   parentId?: string;
   icon?: string;
+  webUrl?: string;
   alertEnabled: boolean;
   custom?: boolean;
 }
@@ -153,6 +154,7 @@ export class HomeMonitor {
         probeType: 'self',
         target: 'local',
         icon: '🧠',
+        webUrl: '/',
         alertEnabled: false,
       },
       {
@@ -193,6 +195,7 @@ export class HomeMonitor {
         target: '192.168.1.102:554',
         parentId: 'hub-cctv',
         icon: '📷',
+        webUrl: 'http://192.168.1.102',
         alertEnabled: true,
       },
       {
@@ -203,6 +206,7 @@ export class HomeMonitor {
         target: '192.168.1.15:554',
         parentId: 'hub-cctv',
         icon: '📷',
+        webUrl: 'http://192.168.1.15',
         alertEnabled: true,
       },
       {
@@ -213,6 +217,7 @@ export class HomeMonitor {
         target: '192.168.1.17:554',
         parentId: 'hub-cctv',
         icon: '📷',
+        webUrl: 'http://192.168.1.17',
         alertEnabled: true,
       },
       {
@@ -223,6 +228,7 @@ export class HomeMonitor {
         target: '192.168.1.18:554',
         parentId: 'hub-cctv',
         icon: '📷',
+        webUrl: 'http://192.168.1.18',
         alertEnabled: true,
       },
       {
@@ -233,6 +239,7 @@ export class HomeMonitor {
         target: '192.168.1.19:554',
         parentId: 'hub-cctv',
         icon: '📷',
+        webUrl: 'http://192.168.1.19',
         alertEnabled: true,
       },
       {
@@ -243,6 +250,7 @@ export class HomeMonitor {
         target: '192.168.1.21:554',
         parentId: 'hub-cctv',
         icon: '📷',
+        webUrl: 'http://192.168.1.21',
         alertEnabled: true,
       },
       {
@@ -253,6 +261,7 @@ export class HomeMonitor {
         target: '192.168.1.22:554',
         parentId: 'hub-cctv',
         icon: '📷',
+        webUrl: 'http://192.168.1.22',
         alertEnabled: true,
       },
       {
@@ -263,6 +272,7 @@ export class HomeMonitor {
         target: '192.168.1.130:554',
         parentId: 'hub-cctv',
         icon: '📷',
+        webUrl: 'http://192.168.1.130',
         alertEnabled: true,
       },
       {
@@ -273,6 +283,7 @@ export class HomeMonitor {
         target: '192.168.1.191:554',
         parentId: 'hub-cctv',
         icon: '📷',
+        webUrl: 'http://192.168.1.191',
         alertEnabled: true,
       },
       {
@@ -283,6 +294,7 @@ export class HomeMonitor {
         target: `${haBase}/api/`,
         parentId: 'hub-smarthome',
         icon: '🏡',
+        webUrl: haBase,
         alertEnabled: true,
       },
       {
@@ -293,6 +305,7 @@ export class HomeMonitor {
         target: `${jellyfinBase}/System/Info/Public`,
         parentId: 'hub-smarthome',
         icon: '🎬',
+        webUrl: jellyfinBase,
         alertEnabled: true,
       },
       {
@@ -303,6 +316,7 @@ export class HomeMonitor {
         target: this.appConfig.tvEntity || 'media_player.living_room_lg_webos_tv_qned806qa',
         parentId: 'hub-smarthome',
         icon: '📺',
+        webUrl: haBase,
         alertEnabled: true,
       },
       {
@@ -313,6 +327,7 @@ export class HomeMonitor {
         target: this.appConfig.speakerEntity || 'media_player.living_room_vlc_telnet',
         parentId: 'hub-smarthome',
         icon: '🔊',
+        webUrl: haBase,
         alertEnabled: true,
       },
       {
@@ -323,6 +338,7 @@ export class HomeMonitor {
         target: '192.168.1.39:554',
         parentId: 'hub-cctv',
         icon: '🚪',
+        webUrl: 'http://192.168.1.39',
         alertEnabled: true,
       },
       {
@@ -333,6 +349,7 @@ export class HomeMonitor {
         target: '192.168.1.40:554',
         parentId: 'hub-cctv',
         icon: '🚗',
+        webUrl: 'http://192.168.1.40',
         alertEnabled: true,
       },
       {
@@ -793,6 +810,7 @@ export class HomeMonitor {
     target: string;
     parentId?: string;
     icon?: string;
+    webUrl?: string;
     alertEnabled?: boolean;
   }): Promise<MonitorTopologySnapshot> {
     const name = String(input.name || '').trim();
@@ -814,6 +832,8 @@ export class HomeMonitor {
       .slice(0, 28);
     const id = `custom-${slug || 'node'}-${Date.now().toString(36).slice(-4)}`;
 
+    const webUrl = typeof input.webUrl === 'string' ? input.webUrl.trim() : '';
+
     const node: MonitorNodeConfig = {
       id,
       name,
@@ -822,6 +842,7 @@ export class HomeMonitor {
       target,
       parentId: (input.parentId || 'neptune-core').trim() || 'neptune-core',
       icon: (input.icon || '🔌').trim().slice(0, 4) || '🔌',
+      ...(webUrl ? { webUrl } : {}),
       alertEnabled: typeof input.alertEnabled === 'boolean' ? input.alertEnabled : true,
       custom: true,
     };

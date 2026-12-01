@@ -372,6 +372,7 @@ export function registerRoutes(fastify: FastifyInstance, engine: NeptuneEngine):
           target: string;
           parentId?: string;
           icon?: string;
+          webUrl?: string;
           alertEnabled?: boolean;
         };
       }>,

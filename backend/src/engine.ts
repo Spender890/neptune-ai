@@ -605,6 +605,7 @@ export class NeptuneEngine {
     target: string;
     parentId?: string;
     icon?: string;
+    webUrl?: string;
     alertEnabled?: boolean;
   }): Promise<MonitorTopologySnapshot> {
     return this.homeMonitor.addCustomNode(input);

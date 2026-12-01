@@ -451,6 +451,190 @@
     }
     .toast.show { display: block; }
 
+    /* View Switcher & Wall Clock */
+    .view-tabs {
+      display: inline-flex;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 3px;
+      gap: 4px;
+    }
+    .view-tab {
+      padding: 6px 12px;
+      border-radius: 7px;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.18s;
+    }
+    .view-tab.active {
+      background: rgba(56, 189, 248, 0.2);
+      color: #f1f5f9;
+      box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.45);
+    }
+
+    .wall-clock {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      padding: 0 8px;
+      border-right: 1px solid var(--border);
+      margin-right: 4px;
+    }
+    .wall-clock .time {
+      font-size: 16px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: #f1f5f9;
+      line-height: 1.1;
+    }
+    .wall-clock .date {
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+
+    /* Services Shortcut Grid */
+    .services-view {
+      display: none;
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 24px 36px;
+      background:
+        radial-gradient(circle at 20% 10%, rgba(14, 165, 233, 0.12), transparent 45%),
+        radial-gradient(circle at 80% 90%, rgba(99, 102, 241, 0.12), transparent 45%);
+    }
+    .services-view.active { display: block; }
+    .workspace.hidden { display: none; }
+
+    .services-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 20px;
+      flex-wrap: wrap;
+    }
+    .services-search {
+      flex: 1;
+      min-width: 220px;
+      max-width: 420px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.85);
+      color: var(--text);
+      font-size: 13.5px;
+      outline: none;
+    }
+    .services-search:focus { border-color: var(--cyan); }
+
+    .svc-group { margin-bottom: 24px; }
+    .svc-group-title {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--cyan);
+      font-weight: 700;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .svc-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 14px;
+    }
+    .svc-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 15px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+      transition: transform 0.18s, border-color 0.18s;
+    }
+    .svc-card:hover {
+      transform: translateY(-2px);
+      border-color: var(--border-strong);
+    }
+    .svc-card-top {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .svc-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid var(--border);
+      display: grid;
+      place-items: center;
+      font-size: 22px;
+      flex-shrink: 0;
+    }
+    .svc-name {
+      font-size: 14.5px;
+      font-weight: 700;
+      color: #f1f5f9;
+    }
+    .svc-target {
+      font-size: 11.5px;
+      color: var(--muted);
+      font-family: ui-monospace, monospace;
+      margin-top: 2px;
+      word-break: break-all;
+    }
+    .svc-card-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .svc-open-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 7px 13px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, rgba(14, 165, 233, 0.35), rgba(99, 102, 241, 0.35));
+      border: 1px solid rgba(56, 189, 248, 0.55);
+      color: #f1f5f9;
+      text-decoration: none;
+      font-size: 12.5px;
+      font-weight: 700;
+      transition: all 0.18s;
+    }
+    .svc-open-btn:hover {
+      background: rgba(56, 189, 248, 0.35);
+      transform: translateY(-1px);
+    }
+    .svc-no-ui {
+      font-size: 11px;
+      color: var(--slate);
+      padding: 5px 9px;
+      border-radius: 8px;
+      border: 1px solid rgba(100, 116, 139, 0.25);
+    }
+
+    /* Tablet / Wall Kiosk Mode */
+    body.tablet-mode .hud { padding: 14px 20px; }
+    body.tablet-mode .btn,
+    body.tablet-mode .view-tab,
+    body.tablet-mode .svc-open-btn {
+      padding: 10px 16px;
+      font-size: 14px;
+    }
+    body.tablet-mode .wall-clock .time { font-size: 20px; }
+    body.tablet-mode .legend { display: none; }
+
     @media (max-width: 900px) {
       .workspace { flex-direction: column; }
       .drawer { width: 100%; height: 260px; border-left: none; border-top: 1px solid var(--border); }
@@ -471,6 +655,10 @@
     </div>
 
     <div class="hud-pills">
+      <div class="view-tabs">
+        <button class="view-tab active" id="tab-map" onclick="switchView('map')">🕸️ Mind-Map</button>
+        <button class="view-tab" id="tab-services" onclick="switchView('services')">🚀 Services</button>
+      </div>
       <span class="pill">Total: <strong id="sum-total">0</strong></span>
       <span class="pill online"><span class="dot"></span>Online: <strong id="sum-online">0</strong></span>
       <span class="pill offline"><span class="dot"></span>Offline: <strong id="sum-offline">0</strong></span>
@@ -478,10 +666,15 @@
     </div>
 
     <div class="hud-actions">
+      <div class="wall-clock" id="wall-clock">
+        <span class="time" id="clock-time">--:--</span>
+        <span class="date" id="clock-date">---</span>
+      </div>
       <button class="btn primary" id="btn-refresh" onclick="triggerProbe()">🔄 Probe Now</button>
       <button class="btn" onclick="openAddModal()">➕ Add Node</button>
       <button class="btn discord-off" id="btn-discord" onclick="openDiscordModal()">💬 Discord Alerts</button>
-      <button class="btn" onclick="resetPositions()">🎯 Reset Layout</button>
+      <button class="btn" id="btn-tablet" onclick="toggleTabletMode()">🖥️ Tablet Mode</button>
+      <button class="btn" id="btn-reset-layout" onclick="resetPositions()">🎯 Reset Layout</button>
     </div>
   </header>
 
@@ -532,6 +725,23 @@
     </aside>
   </main>
 
+  <section class="services-view" id="services-view">
+    <div class="services-toolbar">
+      <input
+        type="text"
+        class="services-search"
+        id="services-search"
+        placeholder="🔍 Filter home services, cameras, or IP addresses..."
+        oninput="renderServicesView()"
+      />
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn primary" onclick="openAddModal()">➕ Add Service Shortcut</button>
+        <a class="btn" href="/" style="text-decoration:none;">🎙️ Open Voice Cockpit</a>
+      </div>
+    </div>
+    <div id="services-groups"></div>
+  </section>
+
   <!-- Add Node Modal -->
   <div class="modal-backdrop" id="add-modal">
     <div class="modal">
@@ -564,6 +774,10 @@
       <div class="form-row">
         <label>Target (IP:Port, URL, or entity_id)</label>
         <input id="add-target" placeholder="e.g., 192.168.1.45:554 or http://192.168.1.10:8080" />
+      </div>
+      <div class="form-row">
+        <label>Shortcut Web URL (Optional, for quick launch button)</label>
+        <input id="add-weburl" placeholder="e.g., http://192.168.1.45 or http://192.168.1.10:8080" />
       </div>
       <div class="form-row" style="display:grid;grid-template-columns:1fr 90px;gap:10px;">
         <div>
@@ -957,6 +1171,7 @@
             <span>Discord Outage Alert</span>
             <input type="checkbox" ${alertChecked} onchange="toggleNodeAlert('${escapeHtml(node.id)}', this.checked)" />
           </label>
+          ${node.webUrl ? `<a class="svc-open-btn" style="width:100%;justify-content:center;margin-bottom:8px;" href="${escapeHtml(node.webUrl)}" target="_blank" rel="noopener noreferrer">🔗 Open Service &rarr;</a>` : ''}
           ${node.custom ? `<button class="btn danger" style="width:100%;justify-content:center;" onclick="removeCustomNode('${escapeHtml(node.id)}')">🗑️ Remove Custom Node</button>` : ''}
         </div>
       `;
@@ -1007,6 +1222,7 @@
         topology = await res.json();
         renderHudAndIncidents();
         renderGraph();
+        renderServicesView();
         if (selectedNodeId) renderInspector();
       } catch (err) {
         console.error('Topology fetch failed:', err);
@@ -1023,6 +1239,7 @@
           topology = await res.json();
           renderHudAndIncidents();
           renderGraph();
+          renderServicesView();
           if (selectedNodeId) renderInspector();
           showToast('All nodes probed');
         }
@@ -1087,6 +1304,7 @@
     }
 
     async function submitAddNode() {
+      const webUrl = document.getElementById('add-weburl').value.trim();
       const payload = {
         name: document.getElementById('add-name').value.trim(),
         category: document.getElementById('add-category').value,
@@ -1094,6 +1312,7 @@
         target: document.getElementById('add-target').value.trim(),
         parentId: document.getElementById('add-parent').value,
         icon: document.getElementById('add-icon').value.trim() || '🔌',
+        ...(webUrl ? { webUrl } : {}),
         alertEnabled: true,
       };
       const res = await fetch('/api/monitor/nodes', {
@@ -1110,8 +1329,10 @@
       closeModals();
       document.getElementById('add-name').value = '';
       document.getElementById('add-target').value = '';
+      document.getElementById('add-weburl').value = '';
       renderHudAndIncidents();
       renderGraph();
+      renderServicesView();
       showToast('Node added and probed');
     }
 
@@ -1157,6 +1378,148 @@
       }
       await fetchTopology();
       showToast('Test embed sent to Discord!');
+    }
+
+    let currentView = 'map';
+    let wakeLockSentinel = null;
+
+    function switchView(view) {
+      currentView = view === 'services' ? 'services' : 'map';
+      const isServices = currentView === 'services';
+      document.getElementById('tab-map').classList.toggle('active', !isServices);
+      document.getElementById('tab-services').classList.toggle('active', isServices);
+      document.querySelector('.workspace').classList.toggle('hidden', isServices);
+      document.getElementById('services-view').classList.toggle('active', isServices);
+      document.getElementById('btn-reset-layout').style.display = isServices ? 'none' : '';
+      if (isServices) renderServicesView();
+    }
+
+    function renderServicesView() {
+      const container = document.getElementById('services-groups');
+      if (!container || !topology) return;
+
+      const query = (document.getElementById('services-search')?.value || '').trim().toLowerCase();
+      const nodes = topology.nodes.filter((n) => n.probeType !== 'group');
+      const filtered = query
+        ? nodes.filter(
+            (n) =>
+              n.name.toLowerCase().includes(query) ||
+              n.target.toLowerCase().includes(query) ||
+              n.category.toLowerCase().includes(query),
+          )
+        : nodes;
+
+      const groups = [
+        { title: '🏠 Smart Home & Media', items: filtered.filter((n) => n.category === 'smart_home' || n.category === 'media' || n.category === 'core') },
+        { title: '📹 CCTV & Door Cameras', items: filtered.filter((n) => n.category === 'camera') },
+        { title: '🎙️ AI & Voice Services', items: filtered.filter((n) => n.category === 'voice') },
+        { title: '🔔 Intercom & Other', items: filtered.filter((n) => !['smart_home', 'media', 'core', 'camera', 'voice'].includes(n.category)) },
+      ].filter((g) => g.items.length > 0);
+
+      if (groups.length === 0) {
+        container.innerHTML = '<div style="color:var(--muted);font-size:13px;">No matching services found.</div>';
+        return;
+      }
+
+      container.innerHTML = groups
+        .map(
+          (g) => `
+          <div class="svc-group">
+            <div class="svc-group-title">${escapeHtml(g.title)} (${g.items.length})</div>
+            <div class="svc-grid">
+              ${g.items
+                .map((n) => {
+                  const statusCls = `status-${escapeHtml(n.status)}`;
+                  const latencyText = n.latencyMs !== null && n.status === 'online' ? ` • ${escapeHtml(n.latencyMs)}ms` : '';
+                  const actionBtn = n.webUrl
+                    ? `<a class="svc-open-btn" href="${escapeHtml(n.webUrl)}" target="_blank" rel="noopener noreferrer">Open &nearr;</a>`
+                    : '<span class="svc-no-ui">Internal Service</span>';
+                  return `
+                    <div class="svc-card">
+                      <div class="svc-card-top">
+                        <div class="svc-icon">${escapeHtml(n.icon || '🔌')}</div>
+                        <div style="min-width:0;">
+                          <div class="svc-name">${escapeHtml(n.name)}</div>
+                          <div class="svc-target">${escapeHtml(n.target)}</div>
+                        </div>
+                      </div>
+                      <div class="svc-card-foot">
+                        <span class="status-badge ${statusCls}">${escapeHtml(n.status)}${latencyText}</span>
+                        ${actionBtn}
+                      </div>
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>
+          </div>
+        `,
+        )
+        .join('');
+    }
+
+    function updateWallClock() {
+      const now = new Date();
+      const timeEl = document.getElementById('clock-time');
+      const dateEl = document.getElementById('clock-date');
+      if (timeEl) {
+        timeEl.textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      }
+      if (dateEl) {
+        dateEl.textContent = now.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+      }
+    }
+
+    async function toggleTabletMode(forceEnable) {
+      const enable = typeof forceEnable === 'boolean' ? forceEnable : !document.body.classList.contains('tablet-mode');
+      document.body.classList.toggle('tablet-mode', enable);
+      const btn = document.getElementById('btn-tablet');
+      if (btn) {
+        btn.textContent = enable ? '📱 Exit Tablet' : '🖥️ Tablet Mode';
+        btn.classList.toggle('primary', enable);
+      }
+
+      if (enable) {
+        try {
+          if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+            await document.documentElement.requestFullscreen();
+          }
+        } catch {}
+        try {
+          if ('wakeLock' in navigator && !wakeLockSentinel) {
+            wakeLockSentinel = await navigator.wakeLock.request('screen');
+          }
+        } catch {}
+        showToast('Tablet Wall-Dashboard Mode active (Screen Wake Lock requested)');
+      } else {
+        try {
+          if (document.fullscreenElement && document.exitFullscreen) {
+            await document.exitFullscreen();
+          }
+        } catch {}
+        try {
+          if (wakeLockSentinel) {
+            await wakeLockSentinel.release();
+            wakeLockSentinel = null;
+          }
+        } catch {}
+      }
+    }
+
+    updateWallClock();
+    setInterval(updateWallClock, 15000);
+
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('view') === 'services') {
+      switchView('services');
+    }
+    if (urlParams.get('kiosk') === '1') {
+      document.body.classList.add('tablet-mode');
+      const tBtn = document.getElementById('btn-tablet');
+      if (tBtn) {
+        tBtn.textContent = '📱 Exit Tablet';
+        tBtn.classList.add('primary');
+      }
     }
 
     void fetchTopology();
