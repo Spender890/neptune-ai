@@ -42,24 +42,24 @@ SAFE_EVENT_FILE_RE = re.compile(r"^evt_\d+\.jpg$")
 
 DEFAULT_CONFIG = {
     "enabled": True,
-    "passcode": [5, 5, 4, 2, 3, 5],
+    "passcode": [1, 2, 3, 4],
     "target_door": "door1",
     "camera_entity": os.environ.get("VISION_CAMERA_ENTITY", "camera.front_entry_door"),
     "rtsp_url": os.environ.get("VISION_RTSP_URL", ""),
     "wake_gesture": 0,
     "wake_hold_seconds": 1.0,
     "min_hand_scale": 0.15,
-    "require_voice": True,
+    "require_voice": False,
     "voice_passphrase": "open door",
     "voice_listen_seconds": 4.5,
-    "pin_window_seconds": 20.0,
+    "pin_window_seconds": 60.0,
     "outdoor_chime": True,
     "announce_start_hour": 10,
     "announce_end_hour": 23,
     "hold_seconds": 0.6,
     "reset_seconds": 0.35,
     "require_reset_between_all": False,
-    "sequence_timeout": 12.0,
+    "sequence_timeout": 60.0,
     "max_attempts": 3,
     "lockout_seconds": 120.0,
     "unlock_cooldown": 6.0,
@@ -241,8 +241,8 @@ def merge_config(base, patch):
         ("wake_hold_seconds", 0.4, 3.0),
         ("min_hand_scale", 0.05, 0.4),
         ("voice_listen_seconds", 2.0, 8.0),
-        ("pin_window_seconds", 8.0, 45.0),
-        ("sequence_timeout", 4.0, 30.0),
+        ("pin_window_seconds", 10.0, 120.0),
+        ("sequence_timeout", 10.0, 120.0),
         ("lockout_seconds", 15.0, 600.0),
         ("unlock_cooldown", 2.0, 30.0),
     ]:
@@ -344,7 +344,7 @@ def synthesize_ulaw_tones(freqs_ms):
                 val = 0
             else:
                 env = min(1.0, i / 80.0, max(0.0, (n_samples - i) / 80.0))
-                val = int(14000 * env * math.sin(2.0 * math.pi * freq * i / sample_rate))
+                val = int(24000 * env * math.sin(2.0 * math.pi * freq * i / sample_rate))
             pcm_samples.append(struct.pack("<h", val))
     return audioop.lin2ulaw(b"".join(pcm_samples), 2)
 
@@ -365,9 +365,9 @@ def _extract_hikvision_target(rtsp_url):
 def play_outdoor_chime_async(pattern_name, rtsp_url):
     """Plays short non-blocking G.711ulaw chime on the DS-KD8003 outdoor speaker."""
     patterns = {
-        "wake": [(880, 120), (0, 40), (1175, 160)],
+        "wake": [(880, 140), (0, 40), (1318, 180)],
         "voice_ok": [(1046, 110), (0, 30), (1318, 160)],
-        "digit": [(988, 70)],
+        "digit": [(1046, 150)],
         "unlock": [(880, 110), (1175, 110), (1568, 220)],
         "error": [(440, 180), (0, 50), (330, 260)],
     }
@@ -982,6 +982,7 @@ class VisionHandler(BaseHTTPRequestHandler):
                     "last_transcript": runtime_state["last_transcript"],
                     "failed_attempts": runtime_state["failed_attempts"],
                     "lockout_remaining": lockout_rem,
+                    "pin_remaining": max(0, int(round(runtime_state["pin_deadline"] - now))) if runtime_state["status"] == "collecting" else 0,
                     "last_unlock": runtime_state["last_unlock"],
                     "last_error": runtime_state["last_error"],
                     "camera_ok": runtime_state["camera_ok"],
@@ -1092,6 +1093,39 @@ class VisionHandler(BaseHTTPRequestHandler):
                 runtime_state["cooldown_until"] = 0.0
                 runtime_state["last_transcript"] = ""
                 runtime_state["status"] = "armed" if config["enabled"] else "disabled"
+            self._send_json(200, {"success": True})
+            return
+
+        self._send_json(404, {"error": "Not found"})
+
+    def do_DELETE(self):
+        if self.path == "/events":
+            deleted = 0
+            try:
+                if os.path.isdir(EVENTS_DIR):
+                    for fname in os.listdir(EVENTS_DIR):
+                        if SAFE_EVENT_FILE_RE.match(fname):
+                            try:
+                                os.remove(os.path.join(EVENTS_DIR, fname))
+                                deleted += 1
+                            except Exception:
+                                pass
+            except Exception:
+                pass
+            self._send_json(200, {"success": True, "deleted": deleted})
+            return
+
+        if self.path.startswith("/events/"):
+            fname = os.path.basename(self.path.split("?", 1)[0])
+            if not SAFE_EVENT_FILE_RE.match(fname):
+                self._send_json(400, {"error": "Invalid snapshot filename"})
+                return
+            fpath = os.path.join(EVENTS_DIR, fname)
+            if os.path.exists(fpath):
+                try:
+                    os.remove(fpath)
+                except Exception:
+                    pass
             self._send_json(200, {"success": True})
             return
 

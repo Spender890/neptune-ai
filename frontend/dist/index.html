@@ -907,8 +907,8 @@
       <div style="display: flex; justify-content: space-between; align-items: center; background: rgba(0,0,0,0.3); border: 1px solid var(--card-border); border-radius: 10px; padding: 0.65rem 0.8rem; margin-bottom: 0.7rem;">
         <div>
           <div style="font-size: 0.72rem; color: var(--text-muted);">Hand: <strong id="vision-fingers-text" style="color: var(--accent);">None</strong></div>
-          <div style="font-size: 0.88rem; font-family: monospace; margin-top: 0.2rem; letter-spacing: 2px;" id="vision-mask-text">- - - - - -</div>
-          <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.2rem;" id="vision-voice-text">Voice: waiting</div>
+          <div style="font-size: 0.88rem; font-family: monospace; margin-top: 0.2rem; letter-spacing: 2px;" id="vision-mask-text">- - - -</div>
+          <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 0.2rem;" id="vision-voice-text">Voice: optional</div>
         </div>
         <div style="text-align: right; font-size: 0.72rem; color: var(--text-muted);">
           <div id="vision-cam-text">Camera: checking...</div>
@@ -926,7 +926,7 @@
           <span>Armed</span>
         </label>
         <label style="display: flex; align-items: center; gap: 0.35rem; cursor: pointer;">
-          <input type="checkbox" id="vision-voice-chk" checked />
+          <input type="checkbox" id="vision-voice-chk" />
           <span>Require Voice</span>
         </label>
         <label style="display: flex; align-items: center; gap: 0.35rem; cursor: pointer;">
@@ -956,7 +956,7 @@
       <div style="display: grid; grid-template-columns: 1.3fr 1fr 0.7fr; gap: 0.45rem; margin-bottom: 0.55rem;">
         <div>
           <div style="font-size: 0.72rem; color: var(--text-muted); margin-bottom: 0.2rem;">Finger Code (1-5):</div>
-          <input type="text" id="vision-passcode-input" class="text-input" style="width: 100%; padding: 0.45rem 0.6rem; font-size: 0.85rem; font-family: monospace;" value="5 5 4 2 3 5" placeholder="5 5 4 2 3 5" />
+          <input type="text" id="vision-passcode-input" class="text-input" style="width: 100%; padding: 0.45rem 0.6rem; font-size: 0.85rem; font-family: monospace;" value="1 2 3 4" placeholder="1 2 3 4" />
         </div>
         <div>
           <div style="font-size: 0.72rem; color: var(--text-muted); margin-bottom: 0.2rem;">Target Door:</div>
@@ -989,7 +989,10 @@
         <button class="ctrl-btn" onclick="resetVisionSequence()" style="padding: 0.55rem 0.8rem;">Reset</button>
       </div>
 
-      <div style="font-size: 0.75rem; color: var(--text-muted); margin-bottom: 0.35rem;">Recent Access &amp; Wake Snapshots:</div>
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.35rem;">
+        <span style="font-size: 0.75rem; color: var(--text-muted);">Recent Access &amp; Wake Snapshots:</span>
+        <button class="ctrl-btn" onclick="clearVisionEvents()" style="padding: 0.2rem 0.55rem; font-size: 0.7rem; color: #fca5a5; border-color: rgba(239, 68, 68, 0.35);">&#128465; Clear All</button>
+      </div>
       <div id="vision-events-list" style="display: flex; flex-direction: column; gap: 0.4rem; max-height: 210px; overflow-y: auto;">
         <div style="color: var(--text-muted); font-size: 0.8rem; text-align: center; padding: 0.6rem;">No recent smart access events.</div>
       </div>
@@ -2145,9 +2148,21 @@
         }
 
         const st = String(data.status || 'armed').toUpperCase();
+        if (st === 'COLLECTING' && lastVisionStatus !== 'COLLECTING') {
+          playCockpitBeep(880, 100);
+        } else if (st === 'COLLECTING' && (data.entered_count || 0) > lastVisionEnteredCount) {
+          playCockpitBeep(1046, 140);
+        } else if (st === 'UNLOCKED' && lastVisionStatus !== 'UNLOCKED') {
+          playCockpitBeep(1318, 200);
+        }
+        lastVisionStatus = st;
+        lastVisionEnteredCount = Number(data.entered_count || 0);
+
         if (pill) {
           pill.className = `tv-pill ${st === 'UNLOCKED' || st === 'COLLECTING' || st === 'LISTENING_VOICE' ? 'pill-paused' : (st === 'LOCKED_OUT' || st === 'DISABLED' ? 'pill-off' : 'pill-playing')}`;
-          pill.textContent = st === 'LOCKED_OUT' ? `LOCKED (${data.lockout_remaining || 0}s)` : st.replace('_', ' ');
+          pill.textContent = st === 'LOCKED_OUT'
+            ? `LOCKED (${data.lockout_remaining || 0}s)`
+            : (st === 'COLLECTING' && data.pin_remaining ? `COLLECTING (${data.pin_remaining}s)` : st.replace('_', ' '));
         }
         if (fTxt) {
           fTxt.textContent = data.current_fingers !== null && data.current_fingers !== undefined
@@ -2183,7 +2198,7 @@
           const annEndIn = document.getElementById('vision-ann-end-input');
 
           if (enChk) enChk.checked = Boolean(cfg.enabled);
-          if (voiceChk) voiceChk.checked = cfg.require_voice !== false;
+          if (voiceChk) voiceChk.checked = Boolean(cfg.require_voice);
           if (chimeChk) chimeChk.checked = cfg.outdoor_chime !== false;
           if (rstChk) rstChk.checked = Boolean(cfg.require_reset_between_all);
           if (wakeSel && cfg.wake_gesture !== undefined) wakeSel.value = String(cfg.wake_gesture);
@@ -2212,6 +2227,7 @@
         }
         let html = '';
         for (const ev of data.events.slice(0, 8)) {
+          const safeId = escapeHtml(ev.id || '');
           const safeMsg = escapeHtml(ev.message || ev.type || 'Event');
           const safeTime = escapeHtml(new Date(ev.timestamp || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
           const modeBadge = ev.quietMode
@@ -2227,6 +2243,7 @@
                 <div style="font-size: 0.78rem; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${safeMsg}</div>
                 <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 0.15rem;">${safeTime} ${modeBadge}</div>
               </div>
+              ${safeId ? `<button class="ctrl-btn" onclick="deleteVisionEvent('${safeId}')" title="Delete snapshot" style="padding: 0.2rem 0.45rem; font-size: 0.72rem; color: #fca5a5; border-color: rgba(239,68,68,0.3);">&times;</button>` : ''}
             </div>
           `;
         }
@@ -2266,6 +2283,42 @@
         fetchVisionStatus(true);
       } else {
         resText.textContent = 'Failed to save Smart Access settings.';
+      }
+    }
+
+    let lastVisionStatus = '';
+    let lastVisionEnteredCount = 0;
+
+    function playCockpitBeep(freq, durationMs) {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.14, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + durationMs / 1000);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + durationMs / 1000);
+      } catch (e) {}
+    }
+
+    async function clearVisionEvents() {
+      const res = await apiFetch('/api/vision/events', { method: 'DELETE' });
+      if (res.ok) {
+        resText.textContent = 'Cleared all Smart Access snapshots.';
+        fetchVisionEvents();
+      }
+    }
+
+    async function deleteVisionEvent(eventId) {
+      const res = await apiFetch(`/api/vision/events/${encodeURIComponent(eventId)}`, { method: 'DELETE' });
+      if (res.ok) {
+        fetchVisionEvents();
       }
     }
 

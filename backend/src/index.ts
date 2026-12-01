@@ -320,6 +320,15 @@ export function registerRoutes(fastify: FastifyInstance, engine: NeptuneEngine):
 
   fastify.get('/api/vision/events', async () => engine.getVisionEvents());
 
+  fastify.delete('/api/vision/events', async () => engine.clearVisionEvents());
+
+  fastify.delete(
+    '/api/vision/events/:id',
+    async (request: FastifyRequest<{ Params: { id: string } }>) => {
+      return engine.deleteVisionEvent(request.params.id);
+    }
+  );
+
   fastify.get(
     '/api/vision/events/:filename',
     async (request: FastifyRequest<{ Params: { filename: string } }>, reply: FastifyReply) => {

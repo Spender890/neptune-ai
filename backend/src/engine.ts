@@ -510,6 +510,62 @@ export class NeptuneEngine {
     return { events: [...this.visionEvents].reverse() };
   }
 
+  public async clearVisionEvents(): Promise<{ success: boolean }> {
+    this.visionEvents = [];
+    this.saveVisionEvents();
+    const eventsDir = path.join(this.config.dataDir, 'vision_events');
+    try {
+      if (fs.existsSync(eventsDir)) {
+        for (const f of fs.readdirSync(eventsDir)) {
+          if (/^evt_\d+\.jpg$/.test(f)) {
+            try {
+              fs.unlinkSync(path.join(eventsDir, f));
+            } catch {
+              // ignore
+            }
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+    const base = this.config.visionUrl.replace(/\/+$/, '');
+    try {
+      await fetch(`${base}/events`, { method: 'DELETE', signal: AbortSignal.timeout(3000) });
+    } catch {
+      // best-effort
+    }
+    return { success: true };
+  }
+
+  public async deleteVisionEvent(eventId: string): Promise<{ success: boolean; removed: boolean }> {
+    const idx = this.visionEvents.findIndex((ev) => ev.id === eventId);
+    if (idx === -1) {
+      return { success: true, removed: false };
+    }
+    const [removedEv] = this.visionEvents.splice(idx, 1);
+    this.saveVisionEvents();
+
+    const snapshotUrl = typeof removedEv?.snapshotUrl === 'string' ? removedEv.snapshotUrl : '';
+    const m = snapshotUrl.match(/\/(evt_\d+\.jpg)$/);
+    if (m) {
+      const filename = m[1];
+      const localPath = path.join(this.config.dataDir, 'vision_events', filename);
+      try {
+        if (fs.existsSync(localPath)) fs.unlinkSync(localPath);
+      } catch {
+        // ignore
+      }
+      const base = this.config.visionUrl.replace(/\/+$/, '');
+      try {
+        await fetch(`${base}/events/${filename}`, { method: 'DELETE', signal: AbortSignal.timeout(3000) });
+      } catch {
+        // best-effort
+      }
+    }
+    return { success: true, removed: true };
+  }
+
   public async getVisionEventSnapshot(filename: string): Promise<{ ok: boolean; statusCode: number; buffer?: Buffer; error?: string }> {
     if (!/^evt_\d+\.jpg$/.test(filename)) {
       return { ok: false, statusCode: 400, error: 'Invalid event snapshot filename.' };
