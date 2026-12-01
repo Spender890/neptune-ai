@@ -1018,7 +1018,58 @@ export class NeptuneEngine {
   }
 
   private async handleBrainIntent(text: string): Promise<Record<string, unknown> | null> {
-    const trimmed = text.trim();
+    let trimmed = text.trim();
+    trimmed = trimmed
+      .replace(/^(?:hey|hi|hello|ok|okay)?\s*,?\s*neptune[,!.\s]+/i, '')
+      .replace(/^(?:hello|hi|hey)[,!.\s]+(?=[a-z0-9])/i, '')
+      .trim();
+
+    // 0. Conversational & Capability Intents (before web search)
+    if (/^(?:what can you do|help|what are your features|who are you|what are you|what is your name|introduce yourself)[?!.\s]*$/i.test(trimmed)) {
+      const speech =
+        "I'm Neptune, your local home assistant. I can control your LG TV and doors, answer questions with web images, check Dubai weather and prayer times, set visual timers, manage your shopping list, remember notes, and run routines like Good Morning or Movie Time.";
+      this.brain.pushDisplayCard({
+        type: 'answer',
+        title: 'Neptune-AI Capabilities',
+        subtitle: 'Local Home Assistant',
+        speech,
+        facts: [
+          { label: 'Smart Home', value: 'LG TV, Doors & Intercom' },
+          { label: 'Knowledge', value: 'Web Answers, Images, Math' },
+          { label: 'Daily', value: 'Dubai Weather, Adhan, Timers' },
+          { label: 'Personal', value: 'Lists, Memory & Routines' },
+        ],
+      }, 30000);
+      return { route: 'brain_chat', speech };
+    }
+
+    if (/^(?:hello|hi|hey|salam|assalamu alaikum|good afternoon|good evening)[!.\s]*$/i.test(trimmed)) {
+      const speech = "Hello! I'm Neptune. How can I help around the house?";
+      this.brain.pushDisplayCard({ type: 'answer', title: 'Hello!', subtitle: 'Neptune-AI', speech }, 15000);
+      return { route: 'brain_chat', speech };
+    }
+
+    if (/^(?:how are you|how's it going|how are things)[?!.\s]*$/i.test(trimmed)) {
+      const summary = this.homeMonitor.getTopology().summary;
+      const speech = `I'm doing great! ${summary.online} of ${summary.total} home devices are online. What can I help you with?`;
+      this.brain.pushDisplayCard({ type: 'answer', title: 'System Status', subtitle: 'Neptune-AI', speech }, 15000);
+      return { route: 'brain_chat', speech };
+    }
+
+    if (/^(?:thanks|thank you|thx|appreciate it)[!.\s]*$/i.test(trimmed)) {
+      return { route: 'brain_chat', speech: "You're welcome! Let me know anytime you need anything." };
+    }
+
+    if (/\b(?:tell me a joke|make me laugh|say a joke)\b/i.test(trimmed)) {
+      const jokes = [
+        'Why do programmers prefer dark mode? Because light attracts bugs.',
+        'I told my smart home a joke, and even the fridge gave me the cold shoulder.',
+        'Why did the Wi-Fi router go to therapy? It had too many dropped connections.',
+      ];
+      const speech = jokes[Math.floor(Math.random() * jokes.length)];
+      this.brain.pushDisplayCard({ type: 'answer', title: 'Neptune Joke', speech }, 20000);
+      return { route: 'brain_chat', speech };
+    }
 
     // 1. Memory: Remember / Recall
     const memSave = trimmed.match(/^remember\s+(?:that\s+)?(.+)$/i);
@@ -1209,7 +1260,10 @@ export class NeptuneEngine {
       /\?$/.test(trimmed) ||
       /^(?:who|what|when|where|why|how|which|is|are|can|do|does|tell|explain|define|show)\b/i.test(trimmed);
 
-    if (isGeneralQuestion) {
+    const isExplicitSearch = /^(?:show me|search(?:\s+for)?|look up)\b/i.test(trimmed);
+    const isAddressedToNeptune = /\b(?:you|your|yourself)\b/i.test(trimmed) && !isExplicitSearch;
+
+    if (isGeneralQuestion && !isAddressedToNeptune) {
       const rawTopic = webMatch ? webMatch[1] : trimmed;
       const showOnTv = /\bon tv\b/i.test(rawTopic);
       const query = rawTopic.replace(/\s+on tv$/i, '').trim();
