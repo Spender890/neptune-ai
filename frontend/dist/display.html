@@ -382,10 +382,22 @@
     let lastSpokenCardId = null;
     let autoSpeak = true;
     let currentAudio = null;
+    let speakSeq = 0;
+    let suppressNextCardSpeak = false;
     let wallMediaRecorder = null;
     let wallAudioChunks = [];
     let isRecordingWall = false;
     let wakeLockObj = null;
+
+    function stopCurrentAudio() {
+      if (currentAudio) {
+        try {
+          currentAudio.pause();
+          currentAudio.currentTime = 0;
+        } catch {}
+        currentAudio = null;
+      }
+    }
 
     function toggleAutoSpeak() {
       autoSpeak = !autoSpeak;
@@ -394,26 +406,25 @@
         btn.textContent = autoSpeak ? '🔊 Auto-Speak: ON' : '🔇 Auto-Speak: OFF';
         btn.classList.toggle('primary', autoSpeak);
       }
-      if (!autoSpeak && currentAudio) {
-        currentAudio.pause();
-        currentAudio = null;
+      if (!autoSpeak) {
+        speakSeq++;
+        stopCurrentAudio();
       }
     }
 
     async function speakText(text) {
       if (!text || !text.trim()) return;
+      const mySeq = ++speakSeq;
+      stopCurrentAudio();
       try {
-        if (currentAudio) {
-          currentAudio.pause();
-          currentAudio = null;
-        }
         const res = await fetch('/api/voice/speak', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ text: text.trim() }),
         });
-        if (!res.ok) return;
+        if (!res.ok || mySeq !== speakSeq) return;
         const blob = await res.blob();
+        if (mySeq !== speakSeq) return;
         const url = URL.createObjectURL(blob);
         const audio = new Audio(url);
         currentAudio = audio;
@@ -456,14 +467,22 @@
                 body: JSON.stringify({ audio: b64 }),
               });
               const data = await res.json();
-              await fetchDisplayState();
               if (autoSpeak && data.audio) {
+                suppressNextCardSpeak = true;
+              }
+              await fetchDisplayState();
+              suppressNextCardSpeak = false;
+              if (autoSpeak && data.audio) {
+                const mySeq = ++speakSeq;
+                stopCurrentAudio();
                 const audio = new Audio(`data:audio/wav;base64,${data.audio}`);
-                currentAudio = audio;
-                void audio.play().catch(() => undefined);
-                lastSpokenCardId = displayState?.card?.id || lastSpokenCardId;
+                if (mySeq === speakSeq) {
+                  currentAudio = audio;
+                  void audio.play().catch(() => undefined);
+                }
               }
             } finally {
+              suppressNextCardSpeak = false;
               if (btn) btn.textContent = '🎙️ Talk';
             }
           };
@@ -585,7 +604,9 @@
         overlay.classList.add('open');
         if (autoSpeak && card.speech && card.id !== lastSpokenCardId) {
           lastSpokenCardId = card.id;
-          void speakText(card.speech);
+          if (!suppressNextCardSpeak) {
+            void speakText(card.speech);
+          }
         }
       } else if (lastCardId !== null) {
         lastCardId = null;
@@ -641,6 +662,8 @@
     }
 
     async function dismissCard() {
+      speakSeq++;
+      stopCurrentAudio();
       await fetch('/api/display/dismiss', { method: 'POST' });
       document.getElementById('answer-overlay').classList.remove('open');
       lastCardId = null;
