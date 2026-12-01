@@ -14,6 +14,7 @@ import { CONTACT_DIRECTORY, getContactByExtension, addContact, removeContact, re
 import { IntercomManager, type DoorUnlockResult } from './intercom';
 import { AdhanManager, type AdhanConfig } from './adhan';
 import { HomeMonitor, type MonitorTopologySnapshot, type NodeCategory, type ProbeType } from './monitor';
+import { NeptuneBrain } from './assistant';
 import { generateQrSvg } from './qr';
 import { performHttpRequest } from './httpClient';
 import { synthesizeSpeechWyoming, transcribeAudioWyoming } from './speech';
@@ -233,6 +234,7 @@ export class NeptuneEngine {
   public readonly intercomManager: IntercomManager;
   public readonly adhanManager: AdhanManager;
   public readonly homeMonitor: HomeMonitor;
+  public readonly brain: NeptuneBrain;
   private readonly hasInjectedOllama: boolean;
   private visionEvents: Array<Record<string, unknown>> = [];
   private guestPasses: GuestPass[] = [];
@@ -258,6 +260,7 @@ export class NeptuneEngine {
       deps.adhanManager ||
       new AdhanManager(this.config.dataDir, this.haClient, this.webOSManager, this.config.speakerEntity);
     this.homeMonitor = deps.homeMonitor || new HomeMonitor(this.config, this.haClient);
+    this.brain = new NeptuneBrain(this.config.dataDir);
     this.visionEvents = this.loadVisionEvents();
     this.guestPasses = this.loadGuestPasses();
   }
@@ -995,6 +998,221 @@ export class NeptuneEngine {
     return { statusCode: 200, body: { success: deleted } };
   }
 
+  public async getDisplayState() {
+    const adhan = await this.adhanManager.getStatus();
+    const weather = await this.brain.getWeather();
+    const topology = this.homeMonitor.getTopology();
+    return {
+      card: this.brain.getCurrentCard(),
+      weather,
+      nextPrayer: adhan.nextPrayer || null,
+      timers: this.brain.getActiveTimers(),
+      lists: {
+        shopping: this.brain.getLists('shopping'),
+        todo: this.brain.getLists('todo'),
+      },
+      reminders: this.reminderStore.listActive().slice(0, 6),
+      monitorSummary: topology.summary,
+      serverTime: new Date().toISOString(),
+    };
+  }
+
+  private async handleBrainIntent(text: string): Promise<Record<string, unknown> | null> {
+    const trimmed = text.trim();
+
+    // 1. Memory: Remember / Recall
+    const memSave = trimmed.match(/^remember\s+(?:that\s+)?(.+)$/i);
+    if (memSave) {
+      const item = this.brain.addMemory(memSave[1]);
+      const speech = `Got it, I will remember that: ${item.text}`;
+      this.brain.pushDisplayCard({ type: 'answer', title: 'Memory Saved', speech });
+      return { route: 'brain_memory', speech };
+    }
+
+    const memRecall = trimmed.match(/^(?:what do you remember|where did i put|what is my|do you remember)\s*(.*)$/i);
+    if (memRecall) {
+      const matches = this.brain.searchMemories(memRecall[1] || trimmed);
+      const speech = matches.length
+        ? `Here is what I remember: ${matches.slice(0, 3).map((m) => m.text).join('; ')}`
+        : 'I do not have any matching memories saved yet.';
+      this.brain.pushDisplayCard({
+        type: 'answer',
+        title: 'Family Memory',
+        speech,
+        facts: matches.slice(0, 4).map((m) => ({ label: 'Saved', value: m.text })),
+      });
+      return { route: 'brain_memory', speech };
+    }
+
+    // 2. Shopping & To-Do Lists
+    const listAdd = trimmed.match(/^add\s+(.+?)\s+to\s+(?:my\s+|the\s+)?(shopping|to-?do)\s+list$/i);
+    if (listAdd) {
+      const listType = listAdd[2].toLowerCase().startsWith('shop') ? 'shopping' : 'todo';
+      const item = this.brain.addListItem(listType, listAdd[1]);
+      const all = this.brain.getLists(listType).filter((i) => !i.done);
+      const speech = `Added ${item.text} to your ${listType} list.`;
+      this.brain.pushDisplayCard({
+        type: 'list',
+        title: listType === 'shopping' ? 'Shopping List' : 'To-Do List',
+        speech,
+        facts: all.slice(0, 6).map((i, idx) => ({ label: `#${idx + 1}`, value: i.text })),
+      });
+      return { route: 'brain_list', speech };
+    }
+
+    const listRemove = trimmed.match(/^remove\s+(.+?)\s+from\s+(?:my\s+|the\s+)?(shopping|to-?do)\s+list$/i);
+    if (listRemove) {
+      const listType = listRemove[2].toLowerCase().startsWith('shop') ? 'shopping' : 'todo';
+      const removed = this.brain.removeListItemByText(listType, listRemove[1]);
+      const speech = removed
+        ? `Removed ${listRemove[1]} from your ${listType} list.`
+        : `I could not find ${listRemove[1]} on your ${listType} list.`;
+      return { route: 'brain_list', speech };
+    }
+
+    const listClear = trimmed.match(/^clear\s+(?:my\s+|the\s+)?(shopping|to-?do)\s+list$/i);
+    if (listClear) {
+      const listType = listClear[1].toLowerCase().startsWith('shop') ? 'shopping' : 'todo';
+      this.brain.clearList(listType);
+      return { route: 'brain_list', speech: `Cleared your ${listType} list.` };
+    }
+
+    const listRead = trimmed.match(/^(?:what(?:'s| is) on|read|show)\s+(?:my\s+|the\s+)?(shopping|to-?do)\s+list$/i);
+    if (listRead) {
+      const listType = listRead[1].toLowerCase().startsWith('shop') ? 'shopping' : 'todo';
+      const items = this.brain.getLists(listType).filter((i) => !i.done);
+      const speech = items.length
+        ? `Your ${listType} list has ${items.length} items: ${items.slice(0, 6).map((i) => i.text).join(', ')}.`
+        : `Your ${listType} list is empty.`;
+      this.brain.pushDisplayCard({
+        type: 'list',
+        title: listType === 'shopping' ? 'Shopping List' : 'To-Do List',
+        speech,
+        facts: items.slice(0, 6).map((i, idx) => ({ label: `#${idx + 1}`, value: i.text })),
+      });
+      return { route: 'brain_list', speech };
+    }
+
+    // 3. Visual Countdown Timers
+    const timerMatch = trimmed.match(
+      /^set\s+(?:a\s+)?timer\s+(?:for\s+)?(\d+(?:\.\d+)?)\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h)(?:\s+(?:for|called|named)\s+(.+))?$/i,
+    );
+    if (timerMatch) {
+      const num = parseFloat(timerMatch[1]);
+      const unit = timerMatch[2].toLowerCase();
+      const mult = unit.startsWith('h') ? 3600 : unit.startsWith('m') ? 60 : 1;
+      const label = (timerMatch[3] || 'Timer').trim();
+      const timer = this.brain.createTimer(label, num * mult);
+      const speech = `Timer set for ${timerMatch[1]} ${timerMatch[2]}${timerMatch[3] ? ` (${label})` : ''}.`;
+      this.brain.pushDisplayCard({
+        type: 'timer',
+        title: `Timer: ${timer.label}`,
+        speech,
+      }, 15000);
+      return { route: 'brain_timer', speech, timer };
+    }
+
+    // 4. Multi-Step Routines & Morning Briefing
+    if (/^(?:good\s*morning|morning\s+briefing)$/i.test(trimmed)) {
+      const [weather, adhan] = await Promise.all([this.brain.getWeather(), this.adhanManager.getStatus()]);
+      const reminders = this.reminderStore.listActive();
+      const shopping = this.brain.getLists('shopping').filter((i) => !i.done);
+      const summary = this.homeMonitor.getTopology().summary;
+      const weatherPart = weather ? `${weather.tempC} degrees and ${weather.condition} in Dubai.` : 'Weather unavailable.';
+      const prayerPart = adhan.nextPrayer ? `Next prayer is ${adhan.nextPrayer.label} at ${adhan.nextPrayer.time}.` : '';
+      const speech = `Good morning! Today is ${weatherPart} ${prayerPart} You have ${reminders.length} active reminders, ${shopping.length} items on your shopping list, and ${summary.online} of ${summary.total} home devices online.`;
+      this.brain.pushDisplayCard({
+        type: 'briefing',
+        title: 'Morning Briefing',
+        subtitle: 'Dubai, UAE',
+        speech,
+        facts: [
+          { label: 'Weather', value: weather ? `${weather.tempC}°C · ${weather.condition}` : '—' },
+          { label: 'Next Prayer', value: adhan.nextPrayer ? `${adhan.nextPrayer.label} (${adhan.nextPrayer.time})` : '—' },
+          { label: 'Reminders', value: String(reminders.length) },
+          { label: 'Home Health', value: `${summary.online}/${summary.total} Online` },
+        ],
+      }, 60000);
+      return { route: 'brain_routine', speech };
+    }
+
+    if (/^(?:good\s*night|bedtime)$/i.test(trimmed)) {
+      void this.webOSManager.powerOff().catch(() => undefined);
+      const speech = 'Goodnight! Powering off the living room TV.';
+      this.brain.pushDisplayCard({ type: 'routine', title: 'Goodnight Routine', speech }, 20000);
+      return { route: 'brain_routine', speech };
+    }
+
+    if (/^(?:movie\s+time|cinema\s+mode)$/i.test(trimmed)) {
+      void this.webOSManager.powerOn().catch(() => undefined);
+      void this.webOSManager.launchAppOrSource('Jellyfin').catch(() => undefined);
+      void this.webOSManager.routeAudioToHomeSpeakers().catch(() => undefined);
+      const speech = 'Movie time! Turning on the TV, launching Jellyfin, and routing audio to house speakers.';
+      this.brain.pushDisplayCard({ type: 'routine', title: 'Movie Time', speech }, 20000);
+      return { route: 'brain_routine', speech };
+    }
+
+    if (/^(?:leaving\s+home|i(?:'m| am)\s+leaving)$/i.test(trimmed)) {
+      void this.webOSManager.powerOff().catch(() => undefined);
+      const summary = this.homeMonitor.getTopology().summary;
+      const speech = `Goodbye! TV powered off. ${summary.online} of ${summary.total} home devices are online.`;
+      this.brain.pushDisplayCard({ type: 'routine', title: 'Leaving Home', speech }, 20000);
+      return { route: 'brain_routine', speech };
+    }
+
+    // 5. Weather
+    if (/\b(?:weather|forecast|temperature|how hot|how cold)\b/i.test(trimmed)) {
+      const w = await this.brain.getWeather();
+      if (!w) {
+        return { route: 'brain_weather', speech: 'Sorry, I could not reach the weather service right now.' };
+      }
+      const speech = `It is currently ${w.tempC} degrees Celsius and ${w.condition} in ${w.location}, with a high of ${w.highC} and a low of ${w.lowC}.`;
+      this.brain.pushDisplayCard({
+        type: 'weather',
+        title: w.location,
+        subtitle: w.condition,
+        speech,
+        facts: [
+          { label: 'Temp', value: `${w.tempC}°C (Feels ${w.feelsLikeC}°C)` },
+          { label: 'High / Low', value: `${w.highC}°C / ${w.lowC}°C` },
+          { label: 'Humidity', value: `${w.humidity}%` },
+          { label: 'Wind', value: `${w.windKmh} km/h` },
+        ],
+      });
+      return { route: 'brain_weather', speech, weather: w };
+    }
+
+    // 6. Live Web + Image Search
+    const webMatch = trimmed.match(
+      /^(?:show me|who is|who was|what is|what are|tell me about|search(?:\s+for)?|look up)\s+(.+)$/i,
+    );
+    if (webMatch) {
+      const showOnTv = /\bon tv\b/i.test(webMatch[1]);
+      const query = webMatch[1].replace(/\s+on tv$/i, '').trim();
+      const answer = await this.brain.searchWebAndImage(query);
+      if (answer) {
+        this.brain.pushDisplayCard({
+          type: 'answer',
+          title: answer.title,
+          subtitle: answer.sourceUrl ? 'Wikipedia / Web' : 'Web Answer',
+          speech: answer.summary,
+          imageUrl: answer.imageUrl || undefined,
+        }, 60000);
+        if (showOnTv) {
+          void this.webOSManager.showToast(`${answer.title}: ${answer.summary.slice(0, 90)}`).catch(() => undefined);
+        }
+        return {
+          route: 'brain_web',
+          speech: answer.summary,
+          title: answer.title,
+          image_url: answer.imageUrl,
+        };
+      }
+    }
+
+    return null;
+  }
+
   public async handleCommand(body: {
     text?: unknown;
     caller_id?: unknown;
@@ -1414,6 +1632,18 @@ export class NeptuneEngine {
           speech: fpResult.confirmation_speech,
           success: haRes.success,
           details: haRes.message,
+        },
+      };
+    }
+
+    // STAGE 1.5: NeptuneBrain (Memory, Lists, Timers, Routines, Weather, Live Web + Image Search)
+    const brainResult = await this.handleBrainIntent(text);
+    if (brainResult) {
+      return {
+        statusCode: 200,
+        body: {
+          ...brainResult,
+          latency_ms: Date.now() - startTime,
         },
       };
     }

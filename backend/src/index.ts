@@ -482,6 +482,78 @@ export function registerRoutes(fastify: FastifyInstance, engine: NeptuneEngine):
     }
   );
 
+  // Echo-Show Wall Display & Ultimate Assistant Brain Endpoints
+  fastify.get('/api/display/state', async () => engine.getDisplayState());
+
+  fastify.post('/api/display/dismiss', async () => {
+    engine.brain.dismissCard();
+    return { success: true };
+  });
+
+  fastify.get('/api/assistant/lists', async () => ({
+    shopping: engine.brain.getLists('shopping'),
+    todo: engine.brain.getLists('todo'),
+  }));
+
+  fastify.post(
+    '/api/assistant/lists',
+    async (
+      request: FastifyRequest<{ Body: { listType?: 'shopping' | 'todo'; text: string } }>,
+      reply: FastifyReply
+    ) => {
+      try {
+        const listType = request.body?.listType === 'todo' ? 'todo' : 'shopping';
+        return engine.brain.addListItem(listType, request.body?.text || '');
+      } catch (err) {
+        return reply.status(400).send({ error: err instanceof Error ? err.message : 'Invalid list item' });
+      }
+    }
+  );
+
+  fastify.patch(
+    '/api/assistant/lists/:id',
+    async (
+      request: FastifyRequest<{ Params: { id: string }; Body: { done?: boolean } }>,
+      reply: FastifyReply
+    ) => {
+      const item = engine.brain.toggleListItem(request.params.id, request.body?.done);
+      if (!item) return reply.status(404).send({ error: 'List item not found' });
+      return item;
+    }
+  );
+
+  fastify.delete(
+    '/api/assistant/lists/:id',
+    async (request: FastifyRequest<{ Params: { id: string } }>) => ({
+      removed: engine.brain.deleteListItem(request.params.id),
+    })
+  );
+
+  fastify.get('/api/assistant/memory', async () => ({
+    memories: engine.brain.getMemories(),
+  }));
+
+  fastify.delete(
+    '/api/assistant/memory/:id',
+    async (request: FastifyRequest<{ Params: { id: string } }>) => ({
+      removed: engine.brain.deleteMemory(request.params.id),
+    })
+  );
+
+  fastify.post(
+    '/api/assistant/timers',
+    async (request: FastifyRequest<{ Body: { label?: string; durationSec?: number } }>) => {
+      return engine.brain.createTimer(request.body?.label || 'Timer', Number(request.body?.durationSec || 60));
+    }
+  );
+
+  fastify.delete(
+    '/api/assistant/timers/:id',
+    async (request: FastifyRequest<{ Params: { id: string } }>) => ({
+      removed: engine.brain.deleteTimer(request.params.id),
+    })
+  );
+
   // In-Browser Voice Interaction (Whisper STT + Fast-Path/LLM + Piper TTS)
   fastify.post(
     '/api/voice/interact',

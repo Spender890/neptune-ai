@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Neptune-AI &bull; Wall Smart Display</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #1e293b;
+      --surface-alt: #0f172a;
+      --border: #334155;
+      --accent: #2563eb;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      padding: 18px 22px;
+      gap: 16px;
+    }
+
+    /* Top Bar */
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      background: var(--green);
+    }
+    .brand h1 { font-size: 1.15rem; font-weight: 700; }
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      padding: 8px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn:hover { border-color: var(--accent); }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+    /* Ask Bar */
+    .ask-bar {
+      display: flex;
+      gap: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px 12px;
+    }
+    .ask-bar input {
+      flex: 1;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      color: var(--text);
+      font-size: 15px;
+      outline: none;
+    }
+    .ask-bar input:focus { border-color: var(--accent); }
+
+    /* Main Ambient Grid */
+    .grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1.25fr 1fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 980px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+
+    .tile {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .tile-title {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      font-weight: 700;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .clock-big {
+      font-size: 3.4rem;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+    .date-sub {
+      font-size: 1rem;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .weather-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .weather-temp { font-size: 2rem; font-weight: 800; }
+    .weather-meta { font-size: 13px; color: var(--muted); text-align: right; }
+
+    .routine-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .routine-btn {
+      padding: 11px 8px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: center;
+    }
+    .routine-btn:hover { border-color: var(--accent); background: #172554; }
+
+    .item-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow-y: auto;
+      max-height: 240px;
+    }
+    .item-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 13.5px;
+    }
+    .item-row.done span { text-decoration: line-through; color: var(--muted); }
+
+    .timer-pill {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #172554;
+      border: 1px solid var(--accent);
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .timer-cd { font-family: monospace; font-size: 1.15rem; color: #93c5fd; }
+
+    /* Visual Answer Overlay */
+    .answer-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.86);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      z-index: 60;
+    }
+    .answer-overlay.open { display: flex; }
+    .answer-card {
+      width: 100%;
+      max-width: 860px;
+      background: var(--surface);
+      border: 1px solid var(--accent);
+      border-radius: 20px;
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: 1fr 1.2fr;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+    }
+    .answer-card.no-img { grid-template-columns: 1fr; max-width: 640px; }
+    @media (max-width: 760px) {
+      .answer-card { grid-template-columns: 1fr; }
+    }
+    .answer-img-wrap {
+      background: #020617;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 260px;
+      max-height: 440px;
+    }
+    .answer-img-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .answer-body {
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .answer-tag {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #60a5fa;
+      font-weight: 700;
+    }
+    .answer-title { font-size: 1.6rem; font-weight: 800; line-height: 1.2; }
+    .answer-speech { font-size: 1.05rem; color: #e2e8f0; line-height: 1.55; }
+    .facts-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .fact-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 10px;
+      font-size: 12px;
+    }
+    .fact-k { color: var(--muted); font-size: 11px; }
+    .fact-v { font-weight: 700; margin-top: 2px; }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <h1>Neptune-AI Smart Display</h1>
+    </div>
+    <div class="nav-actions">
+      <button class="btn primary" onclick="enableWallKiosk()">&#128421;&#65039; Fullscreen &amp; Keep Awake</button>
+      <a class="btn" href="/">&#127897;&#65039; Cockpit</a>
+      <a class="btn" href="/map.html">&#128376;&#65039; Mind-Map</a>
+    </div>
+  </header>
+
+  <form class="ask-bar" onsubmit="event.preventDefault(); askNeptune();">
+    <input id="ask-input" type="text" placeholder='Ask anything ("Show me Burj Khalifa", "Good morning", "Add milk to shopping list", "Set timer 5 minutes")...' />
+    <button type="submit" class="btn primary">&#128640; Ask Neptune</button>
+  </form>
+
+  <main class="grid">
+    <!-- Left Column: Clock, Weather, Next Adhan, Quick Routines -->
+    <section class="tile">
+      <div class="tile-title">
+        <span>Dubai, UAE</span>
+        <span id="health-pill">Home: --</span>
+      </div>
+      <div>
+        <div class="clock-big" id="wall-time">--:--</div>
+        <div class="date-sub" id="wall-date">---</div>
+      </div>
+
+      <div class="weather-box" id="weather-box">
+        <div>
+          <div class="weather-temp" id="w-temp">--&deg;C</div>
+          <div style="font-size:13px;color:var(--muted);" id="w-cond">Loading weather...</div>
+        </div>
+        <div class="weather-meta" id="w-meta">High -- &bull; Low --</div>
+      </div>
+
+      <div class="weather-box">
+        <div>
+          <div style="font-size:11px;color:var(--muted);text-transform:uppercase;">Next Prayer</div>
+          <div style="font-size:1.25rem;font-weight:700;" id="next-prayer-name">Loading...</div>
+        </div>
+        <div style="font-family:monospace;font-size:1.35rem;font-weight:700;color:#60a5fa;" id="next-prayer-time">--:--</div>
+      </div>
+
+      <div class="tile-title" style="margin-top:4px;"><span>Quick Routines</span></div>
+      <div class="routine-row">
+        <button class="routine-btn" onclick="runQuickCmd('good morning')">&#9728;&#65039; Morning</button>
+        <button class="routine-btn" onclick="runQuickCmd('movie time')">&#127916; Movie</button>
+        <button class="routine-btn" onclick="runQuickCmd('goodnight')">&#127769; Goodnight</button>
+      </div>
+    </section>
+
+    <!-- Middle Column: Shopping & To-Do Lists -->
+    <section class="tile">
+      <div class="tile-title">
+        <span>&#128722; Shopping &amp; To-Do Lists</span>
+        <button class="btn" style="padding:4px 9px;font-size:11px;" onclick="quickAddListPrompt()">+ Add</button>
+      </div>
+      <div class="item-list" id="lists-box">
+        <div style="color:var(--muted);font-size:13px;">No list items yet.</div>
+      </div>
+    </section>
+
+    <!-- Right Column: Visual Timers & Reminders -->
+    <section class="tile">
+      <div class="tile-title">
+        <span>&#9201;&#65039; Timers &amp; Reminders</span>
+        <button class="btn" style="padding:4px 9px;font-size:11px;" onclick="runQuickCmd('set timer 5 minutes')">+ 5m Timer</button>
+      </div>
+      <div id="timers-box" style="display:flex;flex-direction:column;gap:8px;"></div>
+      <div class="item-list" id="reminders-box">
+        <div style="color:var(--muted);font-size:13px;">No upcoming reminders.</div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Visual Answer Card Overlay -->
+  <div class="answer-overlay" id="answer-overlay" onclick="if (event.target === this) dismissCard()">
+    <div class="answer-card" id="answer-card">
+      <div class="answer-img-wrap" id="answer-img-wrap">
+        <img id="answer-img" src="" alt="Visual Result" />
+      </div>
+      <div class="answer-body">
+        <div>
+          <div class="answer-tag" id="answer-tag">Neptune Answer</div>
+          <div class="answer-title" id="answer-title">Title</div>
+          <p class="answer-speech" id="answer-speech" style="margin-top:10px;"></p>
+          <div class="facts-grid" id="answer-facts" style="margin-top:14px;"></div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;">
+          <button class="btn primary" onclick="dismissCard()">Dismiss</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let displayState = null;
+    let lastCardId = null;
+    let wakeLockObj = null;
+
+    function escapeHtml(value) {
+      return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function tickClock() {
+      const now = new Date();
+      document.getElementById('wall-time').textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      document.getElementById('wall-date').textContent = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+
+      if (displayState && Array.isArray(displayState.timers)) {
+        const tBox = document.getElementById('timers-box');
+        if (displayState.timers.length === 0) {
+          tBox.innerHTML = '';
+        } else {
+          tBox.innerHTML = displayState.timers
+            .map((t) => {
+              const rem = Math.max(0, Math.ceil((t.endsAt - Date.now()) / 1000));
+              const m = String(Math.floor(rem / 60)).padStart(2, '0');
+              const s = String(rem % 60).padStart(2, '0');
+              return `<div class="timer-pill"><span>&#9201; ${escapeHtml(t.label)}</span><span class="timer-cd">${rem === 0 ? 'DONE!' : `${m}:${s}`}</span></div>`;
+            })
+            .join('');
+        }
+      }
+    }
+
+    function renderDisplayState() {
+      if (!displayState) return;
+      const w = displayState.weather;
+      if (w) {
+        document.getElementById('w-temp').textContent = `${w.tempC}°C`;
+        document.getElementById('w-cond').textContent = w.condition;
+        document.getElementById('w-meta').textContent = `H: ${w.highC}° • L: ${w.lowC}° • ${w.humidity}% RH`;
+      }
+      const np = displayState.nextPrayer;
+      if (np) {
+        document.getElementById('next-prayer-name').textContent = np.label || np.name || 'Next Prayer';
+        document.getElementById('next-prayer-time').textContent = np.time;
+      }
+      if (displayState.monitorSummary) {
+        const s = displayState.monitorSummary;
+        document.getElementById('health-pill').textContent = `Home: ${s.online}/${s.total} Online`;
+      }
+
+      const lBox = document.getElementById('lists-box');
+      const allItems = [
+        ...(displayState.lists?.shopping || []),
+        ...(displayState.lists?.todo || []),
+      ];
+      if (allItems.length === 0) {
+        lBox.innerHTML = '<div style="color:var(--muted);font-size:13px;">No list items yet. Say "Add milk to shopping list".</div>';
+      } else {
+        lBox.innerHTML = allItems
+          .slice(0, 12)
+          .map((item) => `
+            <div class="item-row ${item.done ? 'done' : ''}" onclick="toggleListItem('${escapeHtml(item.id)}')" style="cursor:pointer;">
+              <span>${item.done ? '✅' : '⬜'} ${escapeHtml(item.text)}</span>
+              <span style="font-size:11px;color:var(--muted);text-transform:uppercase;">${escapeHtml(item.listType)}</span>
+            </div>
+          `)
+          .join('');
+      }
+
+      const rBox = document.getElementById('reminders-box');
+      const rems = displayState.reminders || [];
+      if (rems.length === 0) {
+        rBox.innerHTML = '<div style="color:var(--muted);font-size:13px;">No upcoming reminders.</div>';
+      } else {
+        rBox.innerHTML = rems
+          .map((r) => `
+            <div class="item-row">
+              <span>&#128276; ${escapeHtml(r.task)}</span>
+              <span style="font-size:11px;color:var(--muted);">${escapeHtml(new Date(r.triggerTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</span>
+            </div>
+          `)
+          .join('');
+      }
+
+      const card = displayState.card;
+      const overlay = document.getElementById('answer-overlay');
+      if (card) {
+        lastCardId = card.id;
+        const cardEl = document.getElementById('answer-card');
+        const imgWrap = document.getElementById('answer-img-wrap');
+        const imgEl = document.getElementById('answer-img');
+        if (card.imageUrl) {
+          imgWrap.style.display = 'flex';
+          cardEl.classList.remove('no-img');
+          imgEl.src = card.imageUrl;
+        } else {
+          imgWrap.style.display = 'none';
+          cardEl.classList.add('no-img');
+        }
+        document.getElementById('answer-tag').textContent = card.subtitle || card.type;
+        document.getElementById('answer-title').textContent = card.title;
+        document.getElementById('answer-speech').textContent = card.speech;
+        const fBox = document.getElementById('answer-facts');
+        fBox.innerHTML = Array.isArray(card.facts)
+          ? card.facts.map((f) => `<div class="fact-box"><div class="fact-k">${escapeHtml(f.label)}</div><div class="fact-v">${escapeHtml(f.value)}</div></div>`).join('')
+          : '';
+        overlay.classList.add('open');
+      } else if (lastCardId !== null) {
+        lastCardId = null;
+        overlay.classList.remove('open');
+      }
+    }
+
+    async function fetchDisplayState() {
+      try {
+        const res = await fetch('/api/display/state');
+        if (!res.ok) return;
+        displayState = await res.json();
+        renderDisplayState();
+      } catch (e) {}
+    }
+
+    async function runQuickCmd(text) {
+      await fetch('/api/command', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+      void fetchDisplayState();
+    }
+
+    async function askNeptune() {
+      const inp = document.getElementById('ask-input');
+      const text = inp.value.trim();
+      if (!text) return;
+      inp.value = '';
+      await runQuickCmd(text);
+    }
+
+    async function dismissCard() {
+      await fetch('/api/display/dismiss', { method: 'POST' });
+      document.getElementById('answer-overlay').classList.remove('open');
+      lastCardId = null;
+    }
+
+    async function toggleListItem(id) {
+      await fetch(`/api/assistant/lists/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      void fetchDisplayState();
+    }
+
+    async function quickAddListPrompt() {
+      const txt = window.prompt('Add item to Shopping List:');
+      if (!txt || !txt.trim()) return;
+      await fetch('/api/assistant/lists', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ listType: 'shopping', text: txt.trim() }),
+      });
+      void fetchDisplayState();
+    }
+
+    async function enableWallKiosk() {
+      try {
+        if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+          await document.documentElement.requestFullscreen();
+        }
+      } catch {}
+      try {
+        if ('wakeLock' in navigator && !wakeLockObj) {
+          wakeLockObj = await navigator.wakeLock.request('screen');
+        }
+      } catch {}
+    }
+
+    tickClock();
+    setInterval(tickClock, 1000);
+    void fetchDisplayState();
+    setInterval(fetchDisplayState, 1500);
+  </script>
+</body>
+</html>
