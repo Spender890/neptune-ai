@@ -7,6 +7,7 @@ Automatically saves event snapshots and reports wake/voice/unlock events to Nept
 
 import audioop
 from collections import Counter, deque
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import math
@@ -365,12 +366,44 @@ def _extract_hikvision_target(rtsp_url):
 chime_lock = threading.Lock()
 
 
+def _parse_digest_challenge(header_val):
+    params = {}
+    for key in ("realm", "nonce", "qop", "opaque"):
+        m = re.search(rf'{key}="([^"]*)"', header_val or "")
+        if m:
+            params[key] = m.group(1)
+    return params
+
+
+def _build_digest_auth(method, uri, user, pw, challenge):
+    realm = challenge.get("realm", "")
+    nonce = challenge.get("nonce", "")
+    qop = "auth" if "auth" in challenge.get("qop", "") else ""
+    opaque = challenge.get("opaque", "")
+    ha1 = hashlib.md5(f"{user}:{realm}:{pw}".encode("utf-8")).hexdigest()
+    ha2 = hashlib.md5(f"{method}:{uri}".encode("utf-8")).hexdigest()
+    if qop:
+        nc = "00000001"
+        cnonce = "a1b2c3d4"
+        resp = hashlib.md5(f"{ha1}:{nonce}:{nc}:{cnonce}:{qop}:{ha2}".encode("utf-8")).hexdigest()
+        auth = (
+            f'Digest username="{user}", realm="{realm}", nonce="{nonce}", '
+            f'uri="{uri}", qop={qop}, nc={nc}, cnonce="{cnonce}", response="{resp}"'
+        )
+    else:
+        resp = hashlib.md5(f"{ha1}:{nonce}:{ha2}".encode("utf-8")).hexdigest()
+        auth = f'Digest username="{user}", realm="{realm}", nonce="{nonce}", uri="{uri}", response="{resp}"'
+    if opaque:
+        auth += f', opaque="{opaque}"'
+    return auth
+
+
 def play_outdoor_chime_async(pattern_name, rtsp_url):
-    """Plays short non-blocking G.711ulaw chime on the DS-KD8003 outdoor speaker."""
+    """Plays short non-blocking G.711ulaw chime on the DS-KD8003 outdoor speaker via pre-signed Digest raw socket."""
     patterns = {
         "wake": [(880, 140), (0, 40), (1318, 180)],
         "voice_ok": [(1046, 110), (0, 30), (1318, 160)],
-        "digit": [(1046, 150)],
+        "digit": [(1046, 160)],
         "unlock": [(880, 110), (1175, 110), (1568, 220)],
         "error": [(440, 180), (0, 50), (330, 260)],
     }
@@ -385,31 +418,55 @@ def play_outdoor_chime_async(pattern_name, rtsp_url):
         with chime_lock:
             auth = HTTPDigestAuth(user, pw)
             base = f"http://{host}/ISAPI/System/TwoWayAudio/channels/1"
+            sid = ""
+            sock = None
             try:
-                requests.put(f"{base}/open", auth=auth, timeout=2.0)
-                padded = [(0, 120)] + list(tones) + [(0, 250)]
+                r1 = requests.put(f"{base}/open", auth=auth, timeout=2.5)
+                m = re.search(r"<sessionId>([^<]+)</sessionId>", r1.text or "")
+                sid = m.group(1) if m else ""
+
+                www_auth = ""
+                if r1.history:
+                    www_auth = r1.history[0].headers.get("WWW-Authenticate", "")
+                if not www_auth:
+                    probe = requests.get(f"{base}/open", timeout=2.0)
+                    www_auth = probe.headers.get("WWW-Authenticate", "")
+                challenge = _parse_digest_challenge(www_auth)
+
+                padded = [(0, 120)] + list(tones) + [(0, 200)]
                 ulaw = synthesize_ulaw_tones(padded)
+                uri = "/ISAPI/System/TwoWayAudio/channels/1/audioData"
+                if sid:
+                    uri += f"?sessionId={sid}"
 
-                def _chunk_stream():
-                    for idx in range(0, len(ulaw), 320):
-                        yield ulaw[idx : idx + 320]
-                        time.sleep(0.038)
+                auth_hdr = _build_digest_auth("PUT", uri, user, pw, challenge)
+                req_head = (
+                    f"PUT {uri} HTTP/1.1\r\n"
+                    f"Host: {host}\r\n"
+                    f"Authorization: {auth_hdr}\r\n"
+                    f"Content-Type: application/octet-stream\r\n"
+                    f"Content-Length: {len(ulaw)}\r\n"
+                    f"Connection: close\r\n\r\n"
+                ).encode("ascii")
 
-                try:
-                    requests.put(
-                        f"{base}/audioData",
-                        auth=auth,
-                        data=_chunk_stream(),
-                        headers={"Content-Type": "application/octet-stream"},
-                        timeout=(1.5, 0.4),
-                    )
-                except requests.exceptions.ReadTimeout:
-                    pass
+                sock = socket.create_connection((host, 80), timeout=2.5)
+                sock.sendall(req_head)
+                for idx in range(0, len(ulaw), 160):
+                    sock.sendall(ulaw[idx : idx + 160])
+                    time.sleep(0.018)
+                time.sleep(0.15)
+                print(f"[Vision] Outdoor chime ({pattern_name}) streamed {len(ulaw)} bytes (sid={bool(sid)})")
             except Exception as exc:
                 print(f"[Vision] Outdoor chime ({pattern_name}) skipped: {exc}")
             finally:
+                if sock is not None:
+                    try:
+                        sock.close()
+                    except Exception:
+                        pass
                 try:
-                    requests.put(f"{base}/close", auth=auth, timeout=1.5)
+                    params = {"sessionId": sid} if sid else None
+                    requests.put(f"{base}/close", params=params, auth=auth, timeout=2.0)
                 except Exception:
                     pass
 
@@ -531,6 +588,21 @@ def post_backend_event(event_type, message, snapshot_file="", transcript="", cfg
     threading.Thread(target=_send, daemon=True).start()
 
 
+def post_guest_scan(code, snapshot_file=""):
+    url = f"{BACKEND_URL}/api/vision/guest-scan"
+    payload = json.dumps({"code": code, "snapshot": snapshot_file}).encode("utf-8")
+    headers = {"Content-Type": "application/json"}
+    if NEPTUNE_API_KEY:
+        headers["X-API-Key"] = NEPTUNE_API_KEY
+    req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=5.0) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        print(f"[Vision] Guest scan verify error: {exc}")
+        return {"allowed": False, "reason": str(exc)}
+
+
 def trigger_door_unlock(target_door):
     url = f"{BACKEND_URL}/api/door/unlock"
     payload = json.dumps({"door": target_door}).encode("utf-8")
@@ -606,6 +678,11 @@ def annotate_frame(frame, hand_landmarks_list, drawer, styles, snapshot_info):
                 styles.get_default_hand_connections_style(),
             )
 
+    qr_pts = snapshot_info.get("qr_pts")
+    if qr_pts is not None and len(qr_pts) > 0:
+        pts = np.int32(qr_pts).reshape(-1, 2)
+        cv2.polylines(out, [pts], True, (0, 220, 255), 3)
+
     overlay = out.copy()
     cv2.rectangle(overlay, (0, 0), (w, 58), (10, 16, 28), -1)
     cv2.addWeighted(overlay, 0.72, out, 0.28, 0, out)
@@ -655,12 +732,15 @@ def vision_loop():
         min_tracking_confidence=0.55,
     )
 
+    qr_detector = cv2.QRCodeDetector()
     finger_history = deque(maxlen=3)
     wake_since = None
     candidate_digit = None
     candidate_since = 0.0
     reset_since = None
     last_activity = 0.0
+    last_qr_scan_ts = 0.0
+    qr_frame_counter = 0
     fps_counter = 0
     fps_window_start = time.time()
 
@@ -713,6 +793,41 @@ def vision_loop():
             continue
 
         now = time.time()
+        qr_pts = None
+        qr_frame_counter += 1
+        if enabled and (qr_frame_counter % 3 == 0) and (now - last_qr_scan_ts >= 6.0):
+            with state_lock:
+                qr_blocked = runtime_state["lockout_until"] > now or runtime_state["cooldown_until"] > now
+            if not qr_blocked:
+                try:
+                    qr_data, detected_pts, _ = qr_detector.detectAndDecode(frame)
+                    if detected_pts is not None:
+                        qr_pts = detected_pts
+                    if qr_data and qr_data.strip():
+                        last_qr_scan_ts = now
+                        code_str = qr_data.strip()
+                        snap = save_event_snapshot(frame, f"QR SCAN: {code_str[:24]}")
+                        scan_res = post_guest_scan(code_str, snap)
+                        if scan_res.get("allowed"):
+                            print(f"[Vision] Guest QR accepted: {scan_res.get('guestName')} -> unlocking")
+                            if cfg["outdoor_chime"]:
+                                play_outdoor_chime_async("unlock", rtsp_url)
+                            with state_lock:
+                                runtime_state["cooldown_until"] = now + cfg["unlock_cooldown"]
+                                runtime_state["status"] = "unlocked"
+                                runtime_state["last_unlock"] = {
+                                    "timestamp": int(now * 1000),
+                                    "door": scan_res.get("door", cfg["target_door"]),
+                                    "success": True,
+                                    "message": f"Guest {scan_res.get('guestName', 'Pass')}",
+                                }
+                        else:
+                            print(f"[Vision] Invalid Guest QR: {code_str}")
+                            if cfg["outdoor_chime"]:
+                                play_outdoor_chime_async("error", rtsp_url)
+                except Exception as exc:
+                    print(f"[Vision] QR decode skipped: {exc}")
+
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         results = hands.process(rgb)
         hand_list = results.multi_hand_landmarks or []
@@ -939,6 +1054,7 @@ def vision_loop():
                 "hold_progress": hold_prog,
                 "fps": current_fps,
                 "palm_scale": palm_scale,
+                "qr_pts": qr_pts,
             },
         )
         fps_counter += 1
@@ -1111,6 +1227,12 @@ class VisionHandler(BaseHTTPRequestHandler):
                 runtime_state["last_transcript"] = ""
                 runtime_state["status"] = "armed" if config["enabled"] else "disabled"
             self._send_json(200, {"success": True})
+            return
+
+        if self.path == "/beep":
+            pattern = body.get("pattern", "wake") if isinstance(body, dict) else "wake"
+            play_outdoor_chime_async(pattern, config.get("rtsp_url", ""))
+            self._send_json(200, {"success": True, "pattern": pattern})
             return
 
         self._send_json(404, {"error": "Not found"})

@@ -329,6 +329,66 @@ export function registerRoutes(fastify: FastifyInstance, engine: NeptuneEngine):
     }
   );
 
+  fastify.post(
+    '/api/vision/beep',
+    async (request: FastifyRequest<{ Body: { pattern?: string } }>, reply: FastifyReply) => {
+      const res = await engine.triggerVisionBeep(request.body?.pattern || 'wake');
+      return reply.status(res.statusCode).send(res.body);
+    }
+  );
+
+  fastify.get('/api/vision/guests', async () => engine.getGuestPasses());
+
+  fastify.post(
+    '/api/vision/guests',
+    async (
+      request: FastifyRequest<{
+        Body: {
+          name: string;
+          door?: 'door1' | 'door2' | 'all';
+          oneTime?: boolean;
+          expiresHours?: number | null;
+        };
+      }>,
+      reply: FastifyReply
+    ) => {
+      try {
+        return engine.createGuestPass(request.body || ({} as never));
+      } catch (err) {
+        return reply.status(400).send({
+          error: err instanceof Error ? err.message : 'Failed to create guest pass',
+        });
+      }
+    }
+  );
+
+  fastify.delete(
+    '/api/vision/guests/:id',
+    async (request: FastifyRequest<{ Params: { id: string } }>) => {
+      return engine.deleteGuestPass(request.params.id);
+    }
+  );
+
+  fastify.get(
+    '/api/vision/guests/:id/qr.svg',
+    async (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
+      const svg = engine.getGuestPassQrSvg(request.params.id);
+      if (!svg) {
+        return reply.status(404).send({ error: 'Guest pass not found' });
+      }
+      reply.header('Content-Type', 'image/svg+xml');
+      reply.header('Cache-Control', 'no-store');
+      return reply.send(svg);
+    }
+  );
+
+  fastify.post(
+    '/api/vision/guest-scan',
+    async (request: FastifyRequest<{ Body: { code?: string; snapshot?: string } }>) => {
+      return engine.handleGuestScan(request.body || {});
+    }
+  );
+
   fastify.get(
     '/api/vision/events/:filename',
     async (request: FastifyRequest<{ Params: { filename: string } }>, reply: FastifyReply) => {

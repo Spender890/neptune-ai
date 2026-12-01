@@ -583,6 +583,18 @@ export class HomeMonitor {
     return { status: 'unknown', latencyMs: 0, detail: 'Unsupported probe type' };
   }
 
+  public async sendCustomDiscordAlert(
+    title: string,
+    description: string,
+    color = 0xef4444,
+    fields: Array<{ name: string; value: string; inline?: boolean }> = [],
+  ): Promise<boolean> {
+    if (!this.persisted.alertsEnabled || !this.persisted.discordWebhookUrl.trim()) {
+      return false;
+    }
+    return this.sendDiscordEmbed(title, description, color, fields);
+  }
+
   private async sendDiscordEmbed(
     title: string,
     description: string,

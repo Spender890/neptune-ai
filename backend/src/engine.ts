@@ -1,3 +1,4 @@
+import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { FastPathRouter } from './fastpath';
@@ -13,8 +14,21 @@ import { CONTACT_DIRECTORY, getContactByExtension, addContact, removeContact, re
 import { IntercomManager, type DoorUnlockResult } from './intercom';
 import { AdhanManager, type AdhanConfig } from './adhan';
 import { HomeMonitor, type MonitorTopologySnapshot, type NodeCategory, type ProbeType } from './monitor';
+import { generateQrSvg } from './qr';
 import { performHttpRequest } from './httpClient';
 import { synthesizeSpeechWyoming, transcribeAudioWyoming } from './speech';
+
+export interface GuestPass {
+  id: string;
+  name: string;
+  code: string;
+  door: 'door1' | 'door2' | 'all';
+  oneTime: boolean;
+  usedCount: number;
+  expiresAt: string | null;
+  createdAt: string;
+  active: boolean;
+}
 
 export interface NeptuneConfig {
   port: number;
@@ -221,6 +235,7 @@ export class NeptuneEngine {
   public readonly homeMonitor: HomeMonitor;
   private readonly hasInjectedOllama: boolean;
   private visionEvents: Array<Record<string, unknown>> = [];
+  private guestPasses: GuestPass[] = [];
 
   constructor(deps: NeptuneDependencies = {}) {
     this.config = loadConfigFromEnv(deps.config);
@@ -244,6 +259,7 @@ export class NeptuneEngine {
       new AdhanManager(this.config.dataDir, this.haClient, this.webOSManager, this.config.speakerEntity);
     this.homeMonitor = deps.homeMonitor || new HomeMonitor(this.config, this.haClient);
     this.visionEvents = this.loadVisionEvents();
+    this.guestPasses = this.loadGuestPasses();
   }
 
   public getHealth(): Record<string, unknown> {
@@ -564,6 +580,189 @@ export class NeptuneEngine {
       }
     }
     return { success: true, removed: true };
+  }
+
+  private getGuestPassesPath(): string {
+    return path.join(this.config.dataDir, 'guest_passes.json');
+  }
+
+  private loadGuestPasses(): GuestPass[] {
+    try {
+      const p = this.getGuestPassesPath();
+      if (fs.existsSync(p)) {
+        const parsed = JSON.parse(fs.readFileSync(p, 'utf-8'));
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // Ignore parse/read error
+    }
+    return [];
+  }
+
+  private saveGuestPasses(): void {
+    try {
+      const p = this.getGuestPassesPath();
+      const dir = path.dirname(p);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      const tmp = `${p}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(this.guestPasses, null, 2), 'utf-8');
+      fs.renameSync(tmp, p);
+    } catch (err) {
+      console.warn('[NeptuneEngine] Failed to persist guest_passes.json:', err);
+    }
+  }
+
+  public getGuestPasses(): { passes: GuestPass[] } {
+    return { passes: [...this.guestPasses].reverse() };
+  }
+
+  public createGuestPass(input: {
+    name: string;
+    door?: 'door1' | 'door2' | 'all';
+    oneTime?: boolean;
+    expiresHours?: number | null;
+  }): GuestPass {
+    const name = String(input?.name || '').trim().slice(0, 50);
+    if (!name) {
+      throw new Error('Guest name is required.');
+    }
+    const door: 'door1' | 'door2' | 'all' =
+      input?.door === 'door2' || input?.door === 'all' ? input.door : 'door1';
+    const oneTime = Boolean(input?.oneTime);
+    const hours =
+      typeof input?.expiresHours === 'number' && Number.isFinite(input.expiresHours) && input.expiresHours > 0
+        ? input.expiresHours
+        : null;
+    const expiresAt = hours ? new Date(Date.now() + hours * 3600 * 1000).toISOString() : null;
+    const code = `NP-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+
+    const pass: GuestPass = {
+      id: `gp_${Date.now()}_${crypto.randomBytes(2).toString('hex')}`,
+      name,
+      code,
+      door,
+      oneTime,
+      usedCount: 0,
+      expiresAt,
+      createdAt: new Date().toISOString(),
+      active: true,
+    };
+    this.guestPasses.push(pass);
+    this.saveGuestPasses();
+    return pass;
+  }
+
+  public deleteGuestPass(id: string): { success: boolean; removed: boolean } {
+    const before = this.guestPasses.length;
+    this.guestPasses = this.guestPasses.filter((p) => p.id !== id);
+    const removed = this.guestPasses.length < before;
+    if (removed) this.saveGuestPasses();
+    return { success: true, removed };
+  }
+
+  public getGuestPassQrSvg(id: string): string | null {
+    const pass = this.guestPasses.find((p) => p.id === id);
+    if (!pass) return null;
+    return generateQrSvg(pass.code);
+  }
+
+  public async handleGuestScan(body: { code?: string; snapshot?: string }): Promise<{
+    allowed: boolean;
+    guestName?: string;
+    door?: string;
+    reason?: string;
+  }> {
+    const code = String(body?.code || '').trim();
+    const snapshot = typeof body?.snapshot === 'string' && /^evt_\d+\.jpg$/.test(body.snapshot) ? body.snapshot : '';
+    const nowMs = Date.now();
+
+    const pass = this.guestPasses.find((p) => p.code.toUpperCase() === code.toUpperCase());
+    const isExpired = pass?.expiresAt ? new Date(pass.expiresAt).getTime() <= nowMs : false;
+    const isUsedUp = pass ? pass.oneTime && pass.usedCount >= 1 : false;
+
+    if (pass && pass.active && !isExpired && !isUsedUp) {
+      pass.usedCount += 1;
+      if (pass.oneTime) {
+        pass.active = false;
+      }
+      this.saveGuestPasses();
+
+      await this.unlockDoor(pass.door);
+
+      const record = {
+        id: `vevt_${Date.now()}`,
+        type: 'guest_unlock',
+        timestamp: nowMs,
+        message: `Guest "${pass.name}" unlocked ${pass.door} via QR`,
+        transcript: pass.code,
+        snapshotUrl: snapshot ? `/api/vision/events/${snapshot}` : '',
+        announcedToHouse: true,
+        quietMode: false,
+      };
+      this.visionEvents.push(record);
+      if (this.visionEvents.length > 30) this.visionEvents = this.visionEvents.slice(-30);
+      this.saveVisionEvents();
+
+      void this.webOSManager.showToast(`🔓 Guest ${pass.name} unlocked the front door`).catch(() => undefined);
+      return { allowed: true, guestName: pass.name, door: pass.door };
+    }
+
+    // Invalid / expired / used QR -> alert the house!
+    const reason = !pass ? 'Unknown barcode' : isExpired ? 'Expired guest pass' : 'Pass already used or revoked';
+    const record = {
+      id: `vevt_${Date.now()}`,
+      type: 'guest_denied',
+      timestamp: nowMs,
+      message: `ALERT: Invalid guest barcode scanned (${reason})`,
+      transcript: code.slice(0, 40),
+      snapshotUrl: snapshot ? `/api/vision/events/${snapshot}` : '',
+      announcedToHouse: true,
+      quietMode: false,
+    };
+    this.visionEvents.push(record);
+    if (this.visionEvents.length > 30) this.visionEvents = this.visionEvents.slice(-30);
+    this.saveVisionEvents();
+
+    void this.haClient
+      .callService('tts', 'speak', 'tts.google_translate_en_com', {
+        media_player_entity_id: this.config.speakerEntity,
+        message: 'Alert! An invalid guest barcode was scanned at the front door.',
+      })
+      .catch(() => undefined);
+    void this.webOSManager.showToast('⚠️ Invalid guest barcode scanned at Front Door!').catch(() => undefined);
+    void this.homeMonitor
+      .sendCustomDiscordAlert(
+        '⚠️ INVALID GUEST BARCODE SCANNED',
+        `Someone scanned an invalid or expired barcode at the front door.`,
+        0xf59e0b,
+        [
+          { name: 'Reason', value: reason, inline: true },
+          { name: 'Scanned Code', value: `\`${code.slice(0, 40) || 'empty'}\``, inline: true },
+        ],
+      )
+      .catch(() => undefined);
+
+    return { allowed: false, reason };
+  }
+
+  public async triggerVisionBeep(pattern = 'wake'): Promise<{ ok: boolean; statusCode: number; body: Record<string, unknown> }> {
+    const base = this.config.visionUrl.replace(/\/+$/, '');
+    try {
+      const resp = await fetch(`${base}/beep`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pattern }),
+        signal: AbortSignal.timeout(3000),
+      });
+      const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+      return { ok: resp.ok, statusCode: resp.status, body: data };
+    } catch (err: unknown) {
+      return {
+        ok: false,
+        statusCode: 503,
+        body: { error: err instanceof Error ? err.message : String(err) },
+      };
+    }
   }
 
   public async getVisionEventSnapshot(filename: string): Promise<{ ok: boolean; statusCode: number; buffer?: Buffer; error?: string }> {
