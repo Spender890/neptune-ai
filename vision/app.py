@@ -362,6 +362,9 @@ def _extract_hikvision_target(rtsp_url):
     return host, user, pw
 
 
+chime_lock = threading.Lock()
+
+
 def play_outdoor_chime_async(pattern_name, rtsp_url):
     """Plays short non-blocking G.711ulaw chime on the DS-KD8003 outdoor speaker."""
     patterns = {
@@ -379,21 +382,36 @@ def play_outdoor_chime_async(pattern_name, rtsp_url):
         host, user, pw = _extract_hikvision_target(rtsp_url)
         if not host or not pw:
             return
-        auth = HTTPDigestAuth(user, pw)
-        base = f"http://{host}/ISAPI/System/TwoWayAudio/channels/1"
-        try:
-            requests.put(f"{base}/open", auth=auth, timeout=2.0)
-            ulaw = synthesize_ulaw_tones(tones)
-            requests.put(
-                f"{base}/audioData",
-                auth=auth,
-                data=ulaw,
-                headers={"Content-Type": "application/octet-stream"},
-                timeout=3.0,
-            )
-            requests.put(f"{base}/close", auth=auth, timeout=2.0)
-        except Exception as exc:
-            print(f"[Vision] Outdoor chime ({pattern_name}) skipped: {exc}")
+        with chime_lock:
+            auth = HTTPDigestAuth(user, pw)
+            base = f"http://{host}/ISAPI/System/TwoWayAudio/channels/1"
+            try:
+                requests.put(f"{base}/open", auth=auth, timeout=2.0)
+                padded = [(0, 120)] + list(tones) + [(0, 250)]
+                ulaw = synthesize_ulaw_tones(padded)
+
+                def _chunk_stream():
+                    for idx in range(0, len(ulaw), 320):
+                        yield ulaw[idx : idx + 320]
+                        time.sleep(0.038)
+
+                try:
+                    requests.put(
+                        f"{base}/audioData",
+                        auth=auth,
+                        data=_chunk_stream(),
+                        headers={"Content-Type": "application/octet-stream"},
+                        timeout=(1.5, 0.4),
+                    )
+                except requests.exceptions.ReadTimeout:
+                    pass
+            except Exception as exc:
+                print(f"[Vision] Outdoor chime ({pattern_name}) skipped: {exc}")
+            finally:
+                try:
+                    requests.put(f"{base}/close", auth=auth, timeout=1.5)
+                except Exception:
+                    pass
 
     threading.Thread(target=_send, daemon=True).start()
 
@@ -797,6 +815,7 @@ def vision_loop():
                                 reset_since = now
                             elif (now - reset_since) >= cfg["reset_seconds"]:
                                 runtime_state["needs_reset"] = False
+                                runtime_state["last_digit_committed"] = None
                                 reset_since = None
                                 candidate_digit = None
                         else:
@@ -805,10 +824,7 @@ def vision_loop():
                     if not runtime_state["needs_reset"] and fingers is not None and 1 <= fingers <= 5:
                         last_dig = runtime_state["last_digit_committed"]
                         next_idx = len(runtime_state["entered"])
-                        must_pause = cfg["require_reset_between_all"] or (
-                            last_dig is not None and fingers == last_dig and next_idx < passcode_len
-                        )
-                        if must_pause:
+                        if last_dig is not None and fingers == last_dig and next_idx < passcode_len:
                             runtime_state["needs_reset"] = True
                             reset_since = None
                             candidate_digit = None
@@ -825,6 +841,7 @@ def vision_loop():
                                 candidate_digit = None
                                 hold_prog = 0.0
                                 nxt_i = len(runtime_state["entered"])
+                                print(f"[Vision] Digit committed: {fingers} ({nxt_i}/{passcode_len})")
                                 if cfg["require_reset_between_all"] or (nxt_i < passcode_len and passcode[nxt_i] == fingers):
                                     runtime_state["needs_reset"] = True
                                     reset_since = None

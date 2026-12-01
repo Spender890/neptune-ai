@@ -2288,22 +2288,44 @@
 
     let lastVisionStatus = '';
     let lastVisionEnteredCount = 0;
+    let cockpitAudioCtx = null;
+
+    function unlockCockpitAudio() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!cockpitAudioCtx) {
+          cockpitAudioCtx = new AudioCtx();
+        }
+        if (cockpitAudioCtx.state === 'suspended') {
+          void cockpitAudioCtx.resume();
+        }
+      } catch (e) {}
+    }
+
+    document.addEventListener('pointerdown', unlockCockpitAudio, { once: true });
+    document.addEventListener('keydown', unlockCockpitAudio, { once: true });
 
     function playCockpitBeep(freq, durationMs) {
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (!AudioCtx) return;
-        const ctx = new AudioCtx();
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
+        if (!cockpitAudioCtx) {
+          cockpitAudioCtx = new AudioCtx();
+        }
+        if (cockpitAudioCtx.state === 'suspended') {
+          void cockpitAudioCtx.resume();
+        }
+        const osc = cockpitAudioCtx.createOscillator();
+        const gain = cockpitAudioCtx.createGain();
         osc.type = 'sine';
         osc.frequency.value = freq;
-        gain.gain.setValueAtTime(0.14, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + durationMs / 1000);
+        gain.gain.setValueAtTime(0.18, cockpitAudioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, cockpitAudioCtx.currentTime + durationMs / 1000);
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        gain.connect(cockpitAudioCtx.destination);
         osc.start();
-        osc.stop(ctx.currentTime + durationMs / 1000);
+        osc.stop(cockpitAudioCtx.currentTime + durationMs / 1000);
       } catch (e) {}
     }
 
@@ -2362,6 +2384,12 @@
     setInterval(fetchIntercomStatus, 3000);
     setInterval(() => fetchAdhanStatus(false), 30000);
     setInterval(() => fetchVisionStatus(false), 2000);
+    setInterval(() => {
+      const previewOpen = document.getElementById('vision-preview-wrap')?.style.display !== 'none';
+      if (lastVisionStatus === 'COLLECTING' || previewOpen) {
+        fetchVisionStatus(false);
+      }
+    }, 500);
     setInterval(fetchVisionEvents, 4000);
   </script>
 </body>
