@@ -487,7 +487,7 @@
 
   <main class="workspace">
     <section class="canvas-wrap" id="canvas-wrap">
-      <svg id="mindmap" viewBox="0 0 1200 780" preserveAspectRatio="xMidYMid meet">
+      <svg id="mindmap" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid meet">
         <defs>
           <filter id="glow-cyan" x="-30%" y="-30%" width="160%" height="160%">
             <feGaussianBlur stdDeviation="4" result="blur" />
@@ -616,9 +616,9 @@
   <div class="toast" id="toast"></div>
 
   <script>
-    const SVG_W = 1200;
-    const SVG_H = 780;
-    const STORAGE_POS_KEY = 'neptune_map_positions_v1';
+    const SVG_W = 1600;
+    const SVG_H = 1000;
+    const STORAGE_POS_KEY = 'neptune_map_positions_v2';
 
     let topology = null;
     let selectedNodeId = null;
@@ -673,47 +673,59 @@
     }
 
     function computeDefaultPositions(nodes) {
-      const cx = SVG_W / 2;
-      const cy = SVG_H / 2;
+      const presets = {
+        'neptune-core': { x: 680, y: 500 },
+        'hub-smarthome': { x: 390, y: 240 },
+        'hub-intercom': { x: 390, y: 740 },
+        'hub-ai': { x: 680, y: 790 },
+        'hub-cctv': { x: 1010, y: 500 },
+      };
 
-      const root = nodes.find((n) => n.id === 'neptune-core') || nodes[0];
-      if (root && !positions[root.id]) {
-        positions[root.id] = { x: cx, y: cy };
+      for (const [id, pos] of Object.entries(presets)) {
+        if (!positions[id] && nodes.some((n) => n.id === id)) {
+          positions[id] = { x: pos.x, y: pos.y };
+        }
       }
 
-      const level1 = nodes.filter((n) => n.id !== root?.id && (!n.parentId || n.parentId === root?.id));
-      const radius1 = 235;
-      level1.forEach((node, idx) => {
-        if (!positions[node.id]) {
-          const angle = (idx / Math.max(1, level1.length)) * Math.PI * 2 - Math.PI / 2;
-          positions[node.id] = {
-            x: Math.round(cx + Math.cos(angle) * radius1),
-            y: Math.round(cy + Math.sin(angle) * (radius1 * 0.88)),
+      const placeStack = (parentId, xBase, centerY, stepY, curveX = 0) => {
+        const children = nodes.filter((n) => n.parentId === parentId);
+        const startY = centerY - ((children.length - 1) * stepY) / 2;
+        children.forEach((child, idx) => {
+          if (!positions[child.id]) {
+            const norm = children.length > 1 ? (idx / (children.length - 1)) * 2 - 1 : 0;
+            const arcOffset = curveX ? Math.round((1 - norm * norm) * curveX) : 0;
+            positions[child.id] = {
+              x: Math.round(xBase + arcOffset),
+              y: Math.round(startY + idx * stepY),
+            };
+          }
+        });
+      };
+
+      placeStack('hub-smarthome', 125, 240, 86, 0);
+      placeStack('hub-intercom', 125, 740, 86, 0);
+      placeStack('hub-cctv', 1360, 500, 102, 75);
+
+      const aiChildren = nodes.filter((n) => n.parentId === 'hub-ai');
+      const aiStepX = 195;
+      const aiStartX = 680 - ((aiChildren.length - 1) * aiStepX) / 2;
+      aiChildren.forEach((child, idx) => {
+        if (!positions[child.id]) {
+          positions[child.id] = {
+            x: Math.round(aiStartX + idx * aiStepX),
+            y: 920,
           };
         }
       });
 
-      const level2 = nodes.filter((n) => n.id !== root?.id && n.parentId && n.parentId !== root?.id);
-      const childrenByParent = {};
-      level2.forEach((n) => {
-        if (!childrenByParent[n.parentId]) childrenByParent[n.parentId] = [];
-        childrenByParent[n.parentId].push(n);
-      });
-
-      Object.entries(childrenByParent).forEach(([parentId, children]) => {
-        const pPos = positions[parentId] || { x: cx, y: cy };
-        const baseAngle = Math.atan2(pPos.y - cy, pPos.x - cx);
-        const spread = 0.55;
-        children.forEach((child, i) => {
-          if (!positions[child.id]) {
-            const offset = (i - (children.length - 1) / 2) * spread;
-            const angle = baseAngle + offset;
-            positions[child.id] = {
-              x: Math.round(Math.max(110, Math.min(SVG_W - 110, pPos.x + Math.cos(angle) * 165))),
-              y: Math.round(Math.max(70, Math.min(SVG_H - 70, pPos.y + Math.sin(angle) * 145))),
-            };
-          }
-        });
+      const unplaced = nodes.filter((n) => !positions[n.id]);
+      unplaced.forEach((node, idx) => {
+        const pPos = (node.parentId && positions[node.parentId]) || { x: 680, y: 500 };
+        const angle = (idx / Math.max(1, unplaced.length)) * Math.PI * 2;
+        positions[node.id] = {
+          x: Math.round(Math.max(110, Math.min(SVG_W - 110, pPos.x + Math.cos(angle) * 180))),
+          y: Math.round(Math.max(65, Math.min(SVG_H - 65, pPos.y + Math.sin(angle) * 140))),
+        };
       });
     }
 
@@ -770,10 +782,11 @@
       for (const node of topology.nodes) {
         const pos = positions[node.id] || { x: SVG_W / 2, y: SVG_H / 2 };
         const isCore = node.id === 'neptune-core';
+        const isGroup = node.probeType === 'group';
         const isSelected = node.id === selectedNodeId;
         const color = statusColor(node.status);
-        const w = isCore ? 176 : 158;
-        const h = isCore ? 66 : 56;
+        const w = isCore ? 182 : isGroup ? 176 : 168;
+        const h = isCore ? 66 : isGroup ? 58 : 52;
 
         const g = createSvgEl('g', {
           class: 'node-group',
@@ -800,9 +813,9 @@
           width: w,
           height: h,
           rx: 14,
-          fill: isCore ? 'url(#core-grad)' : 'rgba(13, 22, 42, 0.94)',
-          stroke: isSelected ? '#38bdf8' : color,
-          'stroke-width': isSelected ? 2.6 : 1.6,
+          fill: isCore ? 'url(#core-grad)' : isGroup ? 'rgba(20, 32, 62, 0.96)' : 'rgba(13, 22, 42, 0.94)',
+          stroke: isSelected ? '#38bdf8' : isGroup && node.status === 'online' ? '#818cf8' : color,
+          'stroke-width': isSelected ? 2.6 : isGroup ? 2 : 1.6,
           class: 'node-card-bg',
           filter: isCore || isSelected ? 'url(#glow-cyan)' : 'none',
         }));
@@ -811,7 +824,7 @@
           cx: -w / 2 + 16,
           cy: 0,
           r: 15,
-          fill: 'rgba(56, 189, 248, 0.12)',
+          fill: isGroup ? 'rgba(129, 140, 248, 0.18)' : 'rgba(56, 189, 248, 0.12)',
           stroke: 'rgba(148, 163, 184, 0.2)',
         }));
 
@@ -824,19 +837,20 @@
         iconTxt.textContent = node.icon || '🔌';
         g.appendChild(iconTxt);
 
-        const label = node.name.length > 17 ? `${node.name.slice(0, 16)}…` : node.name;
+        const label = node.name.length > 18 ? `${node.name.slice(0, 17)}…` : node.name;
         const titleTxt = createSvgEl('text', {
           x: -w / 2 + 38,
           y: -4,
           fill: '#f1f5f9',
-          'font-size': isCore ? '13' : '12',
+          'font-size': isCore ? '13' : isGroup ? '12.5' : '12',
           'font-weight': '700',
         });
         titleTxt.textContent = label;
         g.appendChild(titleTxt);
 
-        const subText =
-          node.status === 'sleeping'
+        const subText = isGroup
+          ? String(node.detail || '').toUpperCase()
+          : node.status === 'sleeping'
             ? 'SLEEPING'
             : node.status === 'online'
               ? `${node.latencyMs ?? 0}ms • ONLINE`

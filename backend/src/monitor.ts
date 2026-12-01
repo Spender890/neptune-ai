@@ -6,7 +6,7 @@ import { HomeAssistantClient } from './homeassistant';
 import { performHttpRequest } from './httpClient';
 
 export type NodeCategory = 'core' | 'media' | 'camera' | 'intercom' | 'voice' | 'smart_home';
-export type ProbeType = 'self' | 'http' | 'tcp' | 'ha_entity';
+export type ProbeType = 'self' | 'group' | 'http' | 'tcp' | 'ha_entity';
 export type NodeStatus = 'online' | 'offline' | 'sleeping' | 'unknown';
 
 export interface MonitorNodeConfig {
@@ -77,7 +77,7 @@ interface MonitorConfigFile {
 }
 
 const VALID_CATEGORIES = new Set<NodeCategory>(['core', 'media', 'camera', 'intercom', 'voice', 'smart_home']);
-const VALID_PROBE_TYPES = new Set<ProbeType>(['self', 'http', 'tcp', 'ha_entity']);
+const VALID_PROBE_TYPES = new Set<ProbeType>(['self', 'group', 'http', 'tcp', 'ha_entity']);
 
 function maskWebhookUrl(url: string): string {
   const trimmed = url.trim();
@@ -156,13 +156,143 @@ export class HomeMonitor {
         alertEnabled: false,
       },
       {
+        id: 'hub-cctv',
+        name: 'CCTV Cameras',
+        category: 'camera',
+        probeType: 'group',
+        target: '9 Uniview NVR Channels',
+        parentId: 'neptune-core',
+        icon: '📹',
+        alertEnabled: false,
+      },
+      {
+        id: 'hub-intercom',
+        name: 'Intercoms & Doors',
+        category: 'intercom',
+        probeType: 'group',
+        target: 'Doorbell & Indoor Units',
+        parentId: 'neptune-core',
+        icon: '🔔',
+        alertEnabled: false,
+      },
+      {
+        id: 'hub-smarthome',
+        name: 'Smart Home & Media',
+        category: 'smart_home',
+        probeType: 'group',
+        target: 'HA, Jellyfin, TV & Audio',
+        parentId: 'neptune-core',
+        icon: '🏠',
+        alertEnabled: false,
+      },
+      {
+        id: 'hub-ai',
+        name: 'AI & Voice',
+        category: 'voice',
+        probeType: 'group',
+        target: 'Vision, STT & TTS',
+        parentId: 'neptune-core',
+        icon: '🎙️',
+        alertEnabled: false,
+      },
+      {
+        id: 'cctv-ch1',
+        name: 'Ch1 · IPC2124LE',
+        category: 'camera',
+        probeType: 'tcp',
+        target: '192.168.1.102:554',
+        parentId: 'hub-cctv',
+        icon: '📷',
+        alertEnabled: true,
+      },
+      {
+        id: 'cctv-ch2',
+        name: 'Ch2 · IPC2124LE',
+        category: 'camera',
+        probeType: 'tcp',
+        target: '192.168.1.15:554',
+        parentId: 'hub-cctv',
+        icon: '📷',
+        alertEnabled: true,
+      },
+      {
+        id: 'cctv-ch3',
+        name: 'Ch3 · IPC2124LE',
+        category: 'camera',
+        probeType: 'tcp',
+        target: '192.168.1.17:554',
+        parentId: 'hub-cctv',
+        icon: '📷',
+        alertEnabled: true,
+      },
+      {
+        id: 'cctv-ch4',
+        name: 'Ch4 · IPC2124LE',
+        category: 'camera',
+        probeType: 'tcp',
+        target: '192.168.1.18:554',
+        parentId: 'hub-cctv',
+        icon: '📷',
+        alertEnabled: true,
+      },
+      {
+        id: 'cctv-ch5',
+        name: 'Ch5 · IPC2124LE',
+        category: 'camera',
+        probeType: 'tcp',
+        target: '192.168.1.19:554',
+        parentId: 'hub-cctv',
+        icon: '📷',
+        alertEnabled: true,
+      },
+      {
+        id: 'cctv-ch6',
+        name: 'Ch6 · IPC2124LE',
+        category: 'camera',
+        probeType: 'tcp',
+        target: '192.168.1.21:554',
+        parentId: 'hub-cctv',
+        icon: '📷',
+        alertEnabled: true,
+      },
+      {
+        id: 'cctv-ch7',
+        name: 'Ch7 · IPC2124LE',
+        category: 'camera',
+        probeType: 'tcp',
+        target: '192.168.1.22:554',
+        parentId: 'hub-cctv',
+        icon: '📷',
+        alertEnabled: true,
+      },
+      {
+        id: 'cctv-ch8',
+        name: 'Ch8 · IPC324LB',
+        category: 'camera',
+        probeType: 'tcp',
+        target: '192.168.1.130:554',
+        parentId: 'hub-cctv',
+        icon: '📷',
+        alertEnabled: true,
+      },
+      {
+        id: 'cctv-ch9',
+        name: 'Ch9 · IPC324LB',
+        category: 'camera',
+        probeType: 'tcp',
+        target: '192.168.1.191:554',
+        parentId: 'hub-cctv',
+        icon: '📷',
+        alertEnabled: true,
+      },
+      {
         id: 'home-assistant',
         name: 'Home Assistant',
         category: 'smart_home',
         probeType: 'http',
         target: `${haBase}/api/`,
-        parentId: 'neptune-core',
-        icon: '🏠',
+        parentId: 'hub-smarthome',
+        icon: '🏡',
         alertEnabled: true,
       },
       {
@@ -171,7 +301,7 @@ export class HomeMonitor {
         category: 'media',
         probeType: 'http',
         target: `${jellyfinBase}/System/Info/Public`,
-        parentId: 'neptune-core',
+        parentId: 'hub-smarthome',
         icon: '🎬',
         alertEnabled: true,
       },
@@ -181,7 +311,7 @@ export class HomeMonitor {
         category: 'media',
         probeType: 'ha_entity',
         target: this.appConfig.tvEntity || 'media_player.living_room_lg_webos_tv_qned806qa',
-        parentId: 'home-assistant',
+        parentId: 'hub-smarthome',
         icon: '📺',
         alertEnabled: true,
       },
@@ -191,27 +321,27 @@ export class HomeMonitor {
         category: 'media',
         probeType: 'ha_entity',
         target: this.appConfig.speakerEntity || 'media_player.living_room_vlc_telnet',
-        parentId: 'home-assistant',
+        parentId: 'hub-smarthome',
         icon: '🔊',
         alertEnabled: true,
       },
       {
         id: 'cam-front-door',
         name: 'Front Door Camera',
-        category: 'camera',
+        category: 'intercom',
         probeType: 'tcp',
         target: '192.168.1.39:554',
-        parentId: 'neptune-core',
-        icon: '📹',
+        parentId: 'hub-intercom',
+        icon: '🚪',
         alertEnabled: true,
       },
       {
         id: 'cam-garage',
         name: 'Garage Camera',
-        category: 'camera',
+        category: 'intercom',
         probeType: 'tcp',
         target: '192.168.1.40:554',
-        parentId: 'neptune-core',
+        parentId: 'hub-intercom',
         icon: '🚗',
         alertEnabled: true,
       },
@@ -221,8 +351,8 @@ export class HomeMonitor {
         category: 'intercom',
         probeType: 'tcp',
         target: '192.168.1.37:80',
-        parentId: 'neptune-core',
-        icon: '🔔',
+        parentId: 'hub-intercom',
+        icon: '📞',
         alertEnabled: true,
       },
       {
@@ -231,7 +361,7 @@ export class HomeMonitor {
         category: 'intercom',
         probeType: 'tcp',
         target: '192.168.1.38:80',
-        parentId: 'neptune-core',
+        parentId: 'hub-intercom',
         icon: '🛎️',
         alertEnabled: true,
       },
@@ -241,7 +371,7 @@ export class HomeMonitor {
         category: 'voice',
         probeType: 'http',
         target: `${visionBase}/health`,
-        parentId: 'neptune-core',
+        parentId: 'hub-ai',
         icon: '👁️',
         alertEnabled: false,
       },
@@ -251,8 +381,8 @@ export class HomeMonitor {
         category: 'voice',
         probeType: 'tcp',
         target: 'whisper:10300',
-        parentId: 'neptune-core',
-        icon: '🎙️',
+        parentId: 'hub-ai',
+        icon: '🎤',
         alertEnabled: true,
       },
       {
@@ -261,7 +391,7 @@ export class HomeMonitor {
         category: 'voice',
         probeType: 'tcp',
         target: 'piper:10200',
-        parentId: 'neptune-core',
+        parentId: 'hub-ai',
         icon: '🗣️',
         alertEnabled: true,
       },
@@ -509,7 +639,8 @@ export class HomeMonitor {
     this.isPolling = true;
     try {
       this.syncRuntimeNodes();
-      const nodes = Array.from(this.runtimeMap.values());
+      const allNodes = Array.from(this.runtimeMap.values());
+      const nodes = allNodes.filter((n) => n.probeType !== 'group');
       const results = await Promise.all(nodes.map((node) => this.probeSingle(node)));
       const nowIso = new Date().toISOString();
 
@@ -588,6 +719,21 @@ export class HomeMonitor {
         }
       }
 
+      for (const groupNode of allNodes) {
+        if (groupNode.probeType !== 'group') continue;
+        const children = allNodes.filter((c) => c.parentId === groupNode.id);
+        const onlineCount = children.filter((c) => c.status === 'online').length;
+        const offlineCount = children.filter((c) => c.status === 'offline').length;
+        groupNode.status = offlineCount > 0 ? 'offline' : 'online';
+        groupNode.latencyMs = null;
+        groupNode.lastCheckedAt = nowIso;
+        if (groupNode.status === 'online') {
+          groupNode.lastOnlineAt = nowIso;
+        }
+        groupNode.consecutiveFailures = 0;
+        groupNode.detail = `${onlineCount}/${children.length} online`;
+      }
+
       this.updatedAt = nowIso;
     } finally {
       this.isPolling = false;
@@ -609,12 +755,13 @@ export class HomeMonitor {
         category: n.category,
       }));
 
+    const monitored = nodes.filter((n) => n.probeType !== 'group');
     const summary = {
-      total: nodes.length,
-      online: nodes.filter((n) => n.status === 'online').length,
-      offline: nodes.filter((n) => n.status === 'offline').length,
-      sleeping: nodes.filter((n) => n.status === 'sleeping').length,
-      unknown: nodes.filter((n) => n.status === 'unknown').length,
+      total: monitored.length,
+      online: monitored.filter((n) => n.status === 'online').length,
+      offline: monitored.filter((n) => n.status === 'offline').length,
+      sleeping: monitored.filter((n) => n.status === 'sleeping').length,
+      unknown: monitored.filter((n) => n.status === 'unknown').length,
     };
 
     return {
@@ -681,7 +828,10 @@ export class HomeMonitor {
     const name = String(input.name || '').trim();
     const target = String(input.target || '').trim();
     const category = VALID_CATEGORIES.has(input.category) ? input.category : 'smart_home';
-    const probeType = VALID_PROBE_TYPES.has(input.probeType) && input.probeType !== 'self' ? input.probeType : 'tcp';
+    const probeType =
+      VALID_PROBE_TYPES.has(input.probeType) && input.probeType !== 'self' && input.probeType !== 'group'
+        ? input.probeType
+        : 'tcp';
 
     if (!name || !target) {
       throw new Error('Node name and target are required');
