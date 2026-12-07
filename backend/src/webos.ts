@@ -144,7 +144,13 @@ export class LGWebOSManager {
    * Set mute or toggle mute on TV.
    */
   public async setMute(mute?: boolean): Promise<TVActionResult> {
-    const targetMute = mute ?? true;
+    let targetMute: boolean;
+    if (typeof mute === 'boolean') {
+      targetMute = mute;
+    } else {
+      const st = await this.getPlaybackState();
+      targetMute = !st.isMuted;
+    }
     const res = await this.haClient.callService('media_player', 'volume_mute', this.tvEntityId, {
       is_volume_muted: targetMute,
     });

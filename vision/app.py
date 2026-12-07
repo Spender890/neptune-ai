@@ -1004,23 +1004,25 @@ def vision_loop():
                                     else:
                                         runtime_state["failed_attempts"] += 1
                                         attempts = runtime_state["failed_attempts"]
+                                        is_lockout = attempts >= cfg["max_attempts"]
                                         frame_copy = frame.copy()
                                         transcript_copy = runtime_state["last_transcript"]
                                         cfg_copy = dict(cfg)
-                                        def _do_fail_async(fc=frame_copy, tc=transcript_copy, cc=cfg_copy, att=attempts):
+                                        def _do_fail_async(fc=frame_copy, tc=transcript_copy, cc=cfg_copy, att=attempts, lock=is_lockout):
                                             snap = save_event_snapshot(fc, f"WRONG PIN ({att}/{cc['max_attempts']})")
                                             post_backend_event("unlock_failed", f"Wrong hand-sign PIN ({att}/{cc['max_attempts']})", snap, tc, cc)
+                                            if lock:
+                                                post_backend_event("lockout", "Smart Access locked out after failed attempts", snap, tc, cc)
                                         threading.Thread(target=_do_fail_async, daemon=True).start()
                                         if cfg["outdoor_chime"]:
                                             play_outdoor_chime_async("error", rtsp_url)
                                         runtime_state["entered"] = []
                                         runtime_state["last_digit_committed"] = None
                                         runtime_state["needs_reset"] = False
-                                        if runtime_state["failed_attempts"] >= cfg["max_attempts"]:
+                                        if is_lockout:
                                             runtime_state["lockout_until"] = now + cfg["lockout_seconds"]
                                             runtime_state["failed_attempts"] = 0
                                             runtime_state["status"] = "locked_out"
-                                            post_backend_event("lockout", "Smart Access locked out after failed attempts", snap, runtime_state["last_transcript"], cfg)
                                         else:
                                             runtime_state["status"] = "armed"
                                 elif cfg["outdoor_chime"]:

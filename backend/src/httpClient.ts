@@ -75,8 +75,15 @@ export function performHttpRequest(urlString: string, opts: HttpRequestOptions):
         },
         (res) => {
           let data = '';
+          const maxBytes = 2 * 1024 * 1024;
           res.on('data', (chunk) => {
-            data += chunk;
+            if (data.length < maxBytes) {
+              data += chunk;
+              if (data.length > maxBytes) {
+                data = data.slice(0, maxBytes);
+                req.destroy();
+              }
+            }
           });
           res.on('end', () => {
             const statusCode = res.statusCode ?? 0;
