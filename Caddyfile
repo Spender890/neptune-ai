@@ -8,6 +8,10 @@
         reverse_proxy neptune-backend:3000
     }
 
+    handle /api/satellites/intercom/clip/* {
+        reverse_proxy neptune-backend:3000
+    }
+
     handle {
         redir https://{host}{uri} permanent
     }

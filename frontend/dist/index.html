@@ -1261,6 +1261,29 @@
       </div>
     </div>
 
+    <!-- Two-Way Room Intercom -->
+    <div class="card" data-page="satellites">
+      <div class="card-title">
+        <span>&#127908; Live Room Intercom (Phone &harr; Room)</span>
+        <span class="status-val" id="intercom-live-state">Ready</span>
+      </div>
+      <div style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.75rem; align-items:center;">
+        <select id="intercom-output-mode" class="select-input" style="min-width:190px;">
+          <option value="satellite">Output: Satellite Speaker</option>
+          <option value="house_speakers">Output: House Speakers (VLC)</option>
+        </select>
+        <button id="intercom-talk-btn" class="btn-send" style="background:#2563eb; color:#fff; padding:0.65rem 1.1rem;" onclick="toggleIntercomTalk()">&#127908; Talk to Room</button>
+        <button class="btn-send" style="background:#059669; color:#fff; padding:0.65rem 1.1rem;" onclick="triggerRoomListen()">&#128066; Listen to Room Mic</button>
+      </div>
+      <div id="intercom-status-msg" style="font-size:0.83rem; color:var(--text-muted); margin-bottom:0.5rem;">
+        Click <strong>Talk to Room</strong> to speak through the satellite or house speakers, or <strong>Listen to Room Mic</strong> to hear people in the room on your phone.
+      </div>
+      <div id="intercom-reply-bar" style="display:none; align-items:center; justify-content:space-between; gap:0.5rem; background:rgba(5,150,105,0.16); border:1px solid #059669; border-radius:10px; padding:0.55rem 0.8rem; font-size:0.84rem;">
+        <span id="intercom-reply-label">&#128266; Incoming voice from Living Room</span>
+        <button class="btn-send" style="padding:0.3rem 0.7rem; font-size:0.78rem;" onclick="replayLastRoomVoice()">&#9654; Replay</button>
+      </div>
+    </div>
+
     <!-- Voice Satellites Hub -->
     <div class="card" data-page="satellites">
       <div class="card-title">
@@ -2875,6 +2898,106 @@
       }
     }
 
+    // ---------------- Two-Way Room Intercom ----------------
+    let intercomRecorder = null;
+    let intercomChunks = [];
+    let intercomStream = null;
+    let lastRoomReplyId = null;
+    let lastRoomReplyUrl = null;
+
+    async function toggleIntercomTalk() {
+      const btn = document.getElementById('intercom-talk-btn');
+      const st = document.getElementById('intercom-status-msg');
+      const badge = document.getElementById('intercom-live-state');
+
+      if (intercomRecorder && intercomRecorder.state === 'recording') {
+        intercomRecorder.stop();
+        if (btn) { btn.textContent = '🎤 Talk to Room'; btn.style.background = '#2563eb'; }
+        if (badge) badge.textContent = 'Sending...';
+        return;
+      }
+
+      try {
+        intercomStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        intercomChunks = [];
+        intercomRecorder = new MediaRecorder(intercomStream);
+        intercomRecorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) intercomChunks.push(e.data); };
+        intercomRecorder.onstop = async () => {
+          try { intercomStream.getTracks().forEach(t => t.stop()); } catch {}
+          const blob = new Blob(intercomChunks, { type: intercomRecorder.mimeType || 'audio/webm' });
+          const reader = new FileReader();
+          reader.onloadend = async () => {
+            const b64 = String(reader.result || '').split(',')[1] || '';
+            const output = document.getElementById('intercom-output-mode')?.value || 'satellite';
+            const targetId = document.getElementById('sat-broadcast-target')?.value || 'all';
+            const res = await apiFetch('/api/satellites/intercom/talk', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ audio: b64, output, targetId }),
+            });
+            const data = await res.json();
+            if (st) st.textContent = data.message || (res.ok ? 'Voice sent!' : 'Failed to send voice.');
+            if (badge) badge.textContent = res.ok ? 'Sent' : 'Error';
+          };
+          reader.readAsDataURL(blob);
+        };
+        intercomRecorder.start();
+        if (btn) { btn.textContent = '⏹ Stop & Send'; btn.style.background = '#dc2626'; }
+        if (badge) badge.textContent = 'Recording...';
+        if (st) st.textContent = 'Speak now — click Stop & Send when finished.';
+      } catch (err) {
+        if (st) st.textContent = 'Microphone access denied or unavailable.';
+      }
+    }
+
+    async function triggerRoomListen() {
+      const targetId = document.getElementById('sat-broadcast-target')?.value || 'all';
+      const st = document.getElementById('intercom-status-msg');
+      const badge = document.getElementById('intercom-live-state');
+      if (st) st.textContent = 'Opening satellite microphone in the room...';
+      if (badge) badge.textContent = 'Listening...';
+      const res = await apiFetch(`/api/satellites/${encodeURIComponent(targetId)}/listen`, { method: 'POST' });
+      const data = await res.json();
+      if (st) st.textContent = res.ok ? 'Room mic triggered! Waiting for voice reply...' : (data.error || 'No satellite found.');
+    }
+
+    function replayLastRoomVoice() {
+      if (!lastRoomReplyUrl) return;
+      const audio = new Audio(lastRoomReplyUrl);
+      audio.play().catch(() => {});
+    }
+
+    async function pollRoomIntercomReply() {
+      try {
+        const res = await apiFetch('/api/satellites/intercom/latest');
+        if (!res.ok) return;
+        const data = await res.json();
+        const r = data && data.reply;
+        if (!r || !r.id) return;
+        if (lastRoomReplyId === null) {
+          lastRoomReplyId = r.id; // Don't auto-play stale clip on first page load
+          return;
+        }
+        if (r.id !== lastRoomReplyId) {
+          lastRoomReplyId = r.id;
+          const bar = document.getElementById('intercom-reply-bar');
+          const lbl = document.getElementById('intercom-reply-label');
+          const badge = document.getElementById('intercom-live-state');
+          if (lbl) lbl.textContent = `🔊 Voice from ${r.room} (${new Date(r.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`;
+          if (bar) bar.style.display = 'flex';
+          if (badge) badge.textContent = 'Room Replied';
+
+          const audioRes = await apiFetch(`/api/satellites/intercom/reply/${encodeURIComponent(r.id)}.wav`);
+          if (audioRes.ok) {
+            const blob = await audioRes.blob();
+            if (lastRoomReplyUrl) URL.revokeObjectURL(lastRoomReplyUrl);
+            lastRoomReplyUrl = URL.createObjectURL(blob);
+            replayLastRoomVoice();
+          }
+        }
+      } catch {}
+    }
+
     // ---------------- Voice Satellites Hub ----------------
     async function fetchSatellites() {
       try {
@@ -2999,6 +3122,8 @@
     }, 500);
     setInterval(fetchVisionEvents, 4000);
     setInterval(fetchSatellites, 4000);
+    setInterval(pollRoomIntercomReply, 2500);
+    pollRoomIntercomReply();
   </script>
 </body>
 </html>

@@ -247,6 +247,29 @@ async function decodeToPcm16kMono(audioBuffer: Buffer): Promise<Buffer> {
 }
 
 /**
+ * Converts any browser-recorded audio (WebM/Opus, MP4/AAC, WAV) into a clean 16kHz 16-bit mono WAV.
+ */
+export async function convertToWav16k(audioBuffer: Buffer): Promise<Buffer> {
+  const pcm = await decodeToPcm16kMono(audioBuffer);
+  if (!pcm || pcm.length === 0) return Buffer.alloc(0);
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write('WAVE', 8);
+  header.write('fmt ', 12);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(16000, 24);
+  header.writeUInt32LE(16000 * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([header, pcm]);
+}
+
+/**
  * Transcribes PCM / WAV / browser-encoded audio via Wyoming Whisper TCP protocol.
  */
 export async function transcribeAudioWyoming(

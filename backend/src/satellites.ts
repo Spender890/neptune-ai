@@ -23,11 +23,19 @@ export interface SatelliteState extends SatelliteConfig {
 
 export interface SatelliteAudioJob {
   id: string;
-  kind: 'broadcast' | 'alert' | 'adhan' | 'timer' | 'chime';
+  kind: 'broadcast' | 'alert' | 'adhan' | 'timer' | 'chime' | 'intercom';
   text: string;
   wav: Buffer;
   createdAt: number;
   expiresAt: number;
+}
+
+export interface RoomIntercomReply {
+  id: string;
+  satId: string;
+  room: string;
+  createdAt: string;
+  wav: Buffer;
 }
 
 const ONLINE_TIMEOUT_MS = 30_000;
@@ -50,6 +58,9 @@ export class SatelliteManager {
     }
   > = new Map();
   private queues: Map<string, SatelliteAudioJob[]> = new Map();
+  private pendingListen: Set<string> = new Set();
+  private intercomClips: Map<string, { wav: Buffer; createdAt: number }> = new Map();
+  private latestRoomReply: RoomIntercomReply | null = null;
 
   constructor(dataDir: string = process.env.DATA_DIR || '/app/data') {
     this.dataFile = path.join(dataDir, 'satellites.json');
@@ -261,5 +272,59 @@ export class SatelliteManager {
     const job = q.shift() || null;
     if (q.length === 0) this.queues.delete(id);
     return job;
+  }
+
+  // --- Two-Way Room Intercom ---
+  public requestListen(id: string): boolean {
+    if (id === 'all') {
+      for (const satId of this.configs.keys()) this.pendingListen.add(satId);
+      return this.configs.size > 0;
+    }
+    if (!this.configs.has(id)) return false;
+    this.pendingListen.add(id);
+    return true;
+  }
+
+  public consumeListen(id: string): boolean {
+    if (!this.pendingListen.has(id)) return false;
+    this.pendingListen.delete(id);
+    return true;
+  }
+
+  public saveIntercomClip(wav: Buffer): string {
+    const now = Date.now();
+    for (const [k, v] of this.intercomClips.entries()) {
+      if (now - v.createdAt > 300_000) this.intercomClips.delete(k);
+    }
+    const id = `clip-${now}-${Math.random().toString(36).slice(2, 7)}`;
+    this.intercomClips.set(id, { wav, createdAt: now });
+    return id;
+  }
+
+  public getIntercomClip(id: string): Buffer | null {
+    return this.intercomClips.get(id)?.wav || null;
+  }
+
+  public storeRoomReply(satId: string, room: string, wav: Buffer): RoomIntercomReply {
+    const reply: RoomIntercomReply = {
+      id: `reply-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      satId,
+      room: room || this.configs.get(satId)?.room || 'Living Room',
+      createdAt: new Date().toISOString(),
+      wav,
+    };
+    this.latestRoomReply = reply;
+    return reply;
+  }
+
+  public getLatestRoomReplyMeta(): Omit<RoomIntercomReply, 'wav'> | null {
+    if (!this.latestRoomReply) return null;
+    const { id, satId, room, createdAt } = this.latestRoomReply;
+    return { id, satId, room, createdAt };
+  }
+
+  public getRoomReplyWav(id: string): Buffer | null {
+    if (!this.latestRoomReply || this.latestRoomReply.id !== id) return null;
+    return this.latestRoomReply.wav;
   }
 }

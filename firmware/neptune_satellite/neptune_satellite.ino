@@ -1,29 +1,30 @@
 /*
- * Neptune-AI Voice Satellite Firmware v2.0 MAX (ESP32-S3 N16R8)
+ * Neptune-AI Voice Satellite Firmware v3.0 (ESP32-S3 N16R8)
+ * WakeNet ("Hi ESP") + Two-Way Room Intercom + Fast Binary Voice API
  *
  * Hardware:
  *   - Board:   ESP32-S3-DevKitC-1 (N16R8: 16MB Flash, 8MB OPI PSRAM)
  *   - Mic:     INMP441   (VDD=3.3V, GND=GND, L/R=GND, SCK=4, WS=5, SD=6)
  *   - Amp:     MAX98357A (VIN=5V,   GND=GND, BCLK=15, LRC=16, DIN=7)
- *   - Button:  On-board BOOT button (GPIO 0) for Push-to-Talk
- *   - LED:     On-board RGB LED (GPIO 48) for live status feedback
+ *   - Button:  On-board BOOT button (GPIO 0)
+ *                - Short press: Ask Neptune-AI
+ *                - Long press (1.2s): Send voice intercom message to Phone/Cockpit
+ *   - LED:     On-board RGB LED (GPIO 48)
  *
  * Arduino IDE Settings (ESP32 Core 3.x):
- *   - Board:           ESP32S3 Dev Module
- *   - PSRAM:           OPI PSRAM
- *   - Flash Size:      16MB (128Mb)
- *   - USB CDC On Boot: Enabled (if using USB port for Serial Monitor)
+ *   - Board:            ESP32S3 Dev Module
+ *   - PSRAM:            OPI PSRAM
+ *   - Flash Size:       16MB (128Mb)
+ *   - Partition Scheme: 16M Flash (3MB APP/9.9MB FATFS)
+ *   - USB CDC On Boot:  Enabled
  *
- * v2.0 MAX Features:
- *   1. Fast Binary Voice API (POST /api/voice/satellite): raw WAV in -> raw Piper WAV out
- *      (zero Base64 overhead, ~33% smaller payloads, faster response).
- *   2. Continuous Follow-Up Mode: after Neptune replies, mic stays open for 4.5s so you can
- *      ask follow-up questions hands-free without pressing BOOT again.
- *   3. Live Satellite Hub & Push Audio (GET /api/satellites/poll): auto-registers in the
- *      Neptune Cockpit, syncs room/volume/mute live, and plays Broadcasts & Alerts pushed
- *      from the Cockpit or Home Assistant.
- *   4. Synced Wall Display: every question you ask the satellite pops up visual cards &
- *      images on https://192.168.1.16/display.html automatically.
+ * v3.0 Features:
+ *   1. On-Device WakeNet (ESP_SR): Say "Hi ESP" hands-free to wake Neptune-AI!
+ *   2. Two-Way Room Intercom:
+ *        - Phone/Cockpit -> Satellite: plays your real voice through the satellite speaker.
+ *        - Satellite -> Phone/Cockpit: click "Listen to Room Mic" in Cockpit (or hold BOOT 1.2s)
+ *          to record the room and auto-play it on your phone!
+ *   3. Fast Binary Voice API (HTTP/1.0 raw WAV in -> raw Piper WAV out) + Follow-Up Mode.
  */
 
 #include <Arduino.h>
@@ -33,6 +34,13 @@
 #include <ESP_I2S.h>
 #include <math.h>
 
+// Set to true to enable built-in ESP32-S3 WakeNet ("Hi ESP") hands-free wake word
+#define ENABLE_WAKENET true
+
+#if ENABLE_WAKENET
+#include <ESP_SR.h>
+#endif
+
 // ===================== USER CONFIGURATION =====================
 const char* WIFI_SSID         = "YOUR_WIFI_NAME";
 const char* WIFI_PASSWORD     = "YOUR_WIFI_PASSWORD";
@@ -41,18 +49,17 @@ const char* WIFI_PASSWORD     = "YOUR_WIFI_PASSWORD";
 const char* NEPTUNE_HOST      = "https://192.168.1.16";
 const char* NEPTUNE_API_KEY   = ""; // Leave empty if not set in /opt/neptune/.env
 
-// Room name shown in the Neptune Cockpit Satellite Hub
+// Room name shown in the Neptune Cockpit Satellite Hub & Intercom
 const char* SATELLITE_ROOM    = "Living Room";
 
-// Trigger & Conversation Settings
-const bool  HANDS_FREE_VAD    = false; // true = loud voice triggers mic + BOOT button
-const bool  FOLLOWUP_ENABLED  = true;  // true = listen 4.5s after reply for follow-up
-const int   FOLLOWUP_WAIT_MS  = 4500;  // How long to wait for follow-up speech
-const int   VAD_START_THRESH  = 1800;  // Mic level to trigger hands-free / follow-up speech
-const int   VAD_SILENCE_THRESH = 650;  // Mic level considered silence
-const int   SILENCE_STOP_MS   = 1100;  // Stop recording after 1.1s of silence
-const int   MAX_RECORD_SEC    = 7;     // Max utterance length in seconds
-const int   POLL_INTERVAL_MS  = 3500;  // Check for broadcasts & sync volume every 3.5s
+// Conversation & Timing Settings
+const bool  FOLLOWUP_ENABLED  = true;  // Keep mic open 4.5s after Neptune replies
+const int   FOLLOWUP_WAIT_MS  = 4500;
+const int   VAD_START_THRESH  = 1800;
+const int   VAD_SILENCE_THRESH = 650;
+const int   SILENCE_STOP_MS   = 1100;
+const int   MAX_RECORD_SEC    = 7;
+const int   POLL_INTERVAL_MS  = 3000;  // Check for broadcasts & intercom listen requests
 // ==============================================================
 
 // Pin Definitions (ESP32-S3 N16R8 Safe GPIOs)
@@ -67,11 +74,11 @@ const int   POLL_INTERVAL_MS  = 3500;  // Check for broadcasts & sync volume eve
 #define BOOT_BTN  0
 #define RGB_PIN   48
 
-static const char*    FIRMWARE_VER    = "2.0-max";
+static const char*    FIRMWARE_VER    = "3.0-wakenet-intercom";
 static const uint32_t MIC_SAMPLE_RATE = 16000;
 static const size_t   MAX_PCM_SAMPLES = MIC_SAMPLE_RATE * MAX_RECORD_SEC;
 static const size_t   MAX_WAV_BYTES   = 44 + (MAX_PCM_SAMPLES * sizeof(int16_t));
-static const size_t   MAX_RESP_BYTES  = 1536 * 1024; // 1.5 MB PSRAM for Piper WAV
+static const size_t   MAX_RESP_BYTES  = 1536 * 1024; // 1.5 MB PSRAM
 
 I2SClass i2sMic;
 I2SClass i2sSpk;
@@ -80,15 +87,27 @@ uint32_t currentSpkRate = 22050;
 uint8_t* wavBuffer  = nullptr;
 uint8_t* respBuffer = nullptr;
 
-String satelliteId  = "neptune-sat";
+String satelliteId   = "neptune-sat";
 float  speakerVolume = 0.75f;
 bool   isMuted       = false;
 unsigned long lastPollMs = 0;
 
-volatile bool bootBtnPressed = false;
+volatile bool bootBtnPressed   = false;
+volatile bool wakeWordDetected = false;
+
 void IRAM_ATTR onBootBtnISR() {
   bootBtnPressed = true;
 }
+
+#if ENABLE_WAKENET
+void onSrEvent(sr_event_t event, int command_id, int phrase_id) {
+  (void)command_id;
+  (void)phrase_id;
+  if (event == SR_EVENT_WAKEWORD || event == SR_EVENT_WAKEWORD_CHANNEL) {
+    wakeWordDetected = true;
+  }
+}
+#endif
 
 // --------------------- Status RGB LED ---------------------
 void setStatusLed(uint8_t r, uint8_t g, uint8_t b) {
@@ -142,7 +161,7 @@ void playBootChime()     { playTone(523.25f, 100); delay(15); playTone(659.25f, 
 void playWakeChime()     { playTone(587.33f, 80);  delay(15); playTone(880.00f, 120); }
 void playFollowupChime() { playTone(783.99f, 70, 0.16f); }
 void playDoneChime()     { playTone(659.25f, 70, 0.16f); }
-void playAnnounceChime() { playTone(523.25f, 90);  delay(20); playTone(783.99f, 130); }
+void playIntercomChime() { playTone(659.25f, 80);  delay(20); playTone(987.77f, 130); }
 void playErrorChime()    { playTone(220.00f, 160, 0.25f); delay(30); playTone(185.00f, 200, 0.25f); }
 
 // --------------------- WAV Helpers ---------------------
@@ -236,6 +255,20 @@ size_t readHttpToPsram(HTTPClient& http, uint8_t* dst, size_t maxBytes) {
   return totalRead;
 }
 
+// --------------------- Pause / Resume WakeNet Around Mic Capture ---------------------
+void pauseWakeNet() {
+#if ENABLE_WAKENET
+  ESP_SR.pause();
+#endif
+}
+
+void resumeWakeNet() {
+#if ENABLE_WAKENET
+  wakeWordDetected = false;
+  ESP_SR.resume();
+#endif
+}
+
 // --------------------- Record Utterance ---------------------
 size_t recordUtterance(bool waitForVoiceFirst = false, int maxWaitMs = 0) {
   int16_t* pcmOut = (int16_t*)(wavBuffer + 44);
@@ -245,10 +278,10 @@ size_t recordUtterance(bool waitForVoiceFirst = false, int maxWaitMs = 0) {
 
   if (waitForVoiceFirst) {
     setStatusLed(0, 18, 36); // Teal-Blue = Waiting for follow-up
-    Serial.println("[MIC] Listening for follow-up...");
     bool heardSpeech = false;
     while (millis() - startMs < (unsigned long)maxWaitMs) {
-      if (digitalRead(BOOT_BTN) == LOW) {
+      if (bootBtnPressed || digitalRead(BOOT_BTN) == LOW) {
+        bootBtnPressed = false;
         heardSpeech = true;
         break;
       }
@@ -262,16 +295,13 @@ size_t recordUtterance(bool waitForVoiceFirst = false, int maxWaitMs = 0) {
       }
       if ((int)(sumAbs / n) > VAD_START_THRESH) {
         heardSpeech = true;
-        // Keep this first speech chunk!
         for (size_t i = 0; i < n && samplesCaptured < MAX_PCM_SAMPLES; i++) {
           pcmOut[samplesCaptured++] = (int16_t)constrain(rxBuf[i] >> 14, -32768, 32767);
         }
         break;
       }
     }
-    if (!heardSpeech) {
-      return 0; // No follow-up spoken
-    }
+    if (!heardSpeech) return 0;
   }
 
   unsigned long lastVoiceMs = millis();
@@ -308,11 +338,9 @@ size_t recordUtterance(bool waitForVoiceFirst = false, int maxWaitMs = 0) {
   return 44 + pcmBytes;
 }
 
-// --------------------- Fast Binary Voice Upload ---------------------
-// Returns true if Neptune wants to listen for a follow-up question.
+// --------------------- Fast Binary Voice Upload (AI Assistant) ---------------------
 bool sendToNeptuneBinary(size_t wavLen) {
   if (WiFi.status() != WL_CONNECTED) {
-    Serial.println("[NET] Wi-Fi disconnected!");
     setStatusLed(40, 0, 0);
     playErrorChime();
     return false;
@@ -323,61 +351,40 @@ bool sendToNeptuneBinary(size_t wavLen) {
   client.setInsecure();
 
   HTTPClient http;
-  http.useHTTP10(true); // Disable HTTP/1.1 chunked encoding for clean raw WAV streaming
+  http.useHTTP10(true);
   http.setTimeout(30000);
 
   String url = String(NEPTUNE_HOST) + "/api/voice/satellite";
   if (!http.begin(client, url)) {
-    Serial.println("[NET] Failed to begin HTTPS connection.");
     setStatusLed(40, 0, 0);
     playErrorChime();
     return false;
   }
 
-  const char* headerKeys[] = {
-    "X-Neptune-Transcript",
-    "X-Neptune-Reply",
-    "X-Neptune-Followup",
-    "X-Neptune-Latency"
-  };
-  http.collectHeaders(headerKeys, 4);
-
+  const char* headerKeys[] = { "X-Neptune-Transcript", "X-Neptune-Reply", "X-Neptune-Followup" };
+  http.collectHeaders(headerKeys, 3);
   http.addHeader("Content-Type", "audio/wav");
   http.addHeader("X-Satellite-Id", satelliteId);
   http.addHeader("X-Satellite-Room", SATELLITE_ROOM);
-  if (strlen(NEPTUNE_API_KEY) > 0) {
-    http.addHeader("X-API-Key", NEPTUNE_API_KEY);
-  }
+  if (strlen(NEPTUNE_API_KEY) > 0) http.addHeader("X-API-Key", NEPTUNE_API_KEY);
 
-  Serial.printf("[NET] Uploading %u bytes raw WAV...\n", (unsigned)wavLen);
-  unsigned long t0 = millis();
   int httpCode = http.POST(wavBuffer, wavLen);
-  Serial.printf("[NET] HTTP %d in %lu ms\n", httpCode, millis() - t0);
-
   bool allowFollowup = false;
 
   if (httpCode == 200) {
     String transcript = http.header("X-Neptune-Transcript");
     String reply      = http.header("X-Neptune-Reply");
-    String followup   = http.header("X-Neptune-Followup");
-    allowFollowup     = (followup == "1");
-
+    allowFollowup     = (http.header("X-Neptune-Followup") == "1");
     if (transcript.length() > 0) Serial.printf("[YOU]     %s\n", transcript.c_str());
     if (reply.length() > 0)      Serial.printf("[NEPTUNE] %s\n", reply.c_str());
 
     size_t wavBytes = readHttpToPsram(http, respBuffer, MAX_RESP_BYTES);
     http.end();
-
-    if (wavBytes > 44 && !isMuted) {
-      playWavFromMemory(respBuffer, wavBytes);
-    } else if (wavBytes <= 44) {
-      playDoneChime();
-    }
+    if (wavBytes > 44 && !isMuted) playWavFromMemory(respBuffer, wavBytes);
+    else if (wavBytes <= 44) playDoneChime();
   } else if (httpCode == 204) {
-    Serial.println("[NEPTUNE] No speech detected.");
     http.end();
   } else {
-    Serial.printf("[NET] Error: %s\n", http.errorToString(httpCode).c_str());
     http.end();
     setStatusLed(40, 0, 0);
     playErrorChime();
@@ -386,7 +393,39 @@ bool sendToNeptuneBinary(size_t wavLen) {
   return allowFollowup;
 }
 
-// --------------------- Heartbeat & Push Audio Poll ---------------------
+// --------------------- Two-Way Room Intercom Upload (Room -> Phone/Cockpit) ---------------------
+void sendRoomIntercomReply() {
+  pauseWakeNet();
+  playIntercomChime();
+  setStatusLed(0, 40, 20); // Bright Emerald = Intercom Mic Live
+  Serial.println("[INTERCOM] Recording room reply for Phone/Cockpit...");
+
+  size_t wavLen = recordUtterance(false, 0);
+  playDoneChime();
+
+  if (wavLen > 44 && WiFi.status() == WL_CONNECTED) {
+    WiFiClientSecure client;
+    client.setInsecure();
+    HTTPClient http;
+    http.useHTTP10(true);
+    http.setTimeout(15000);
+    String url = String(NEPTUNE_HOST) + "/api/satellites/intercom/reply";
+    if (http.begin(client, url)) {
+      http.addHeader("Content-Type", "audio/wav");
+      http.addHeader("X-Satellite-Id", satelliteId);
+      http.addHeader("X-Satellite-Room", SATELLITE_ROOM);
+      if (strlen(NEPTUNE_API_KEY) > 0) http.addHeader("X-API-Key", NEPTUNE_API_KEY);
+      int code = http.POST(wavBuffer, wavLen);
+      Serial.printf("[INTERCOM] Sent room voice to Cockpit (HTTP %d)\n", code);
+      http.end();
+    }
+  }
+
+  setStatusLed(0, 28, 0);
+  resumeWakeNet();
+}
+
+// --------------------- Heartbeat, Push Audio & Intercom Listen Poll ---------------------
 void pollNeptuneHub() {
   if (WiFi.status() != WL_CONNECTED) return;
 
@@ -394,7 +433,7 @@ void pollNeptuneHub() {
   client.setInsecure();
 
   HTTPClient http;
-  http.useHTTP10(true); // Disable HTTP/1.1 chunked encoding for clean raw WAV streaming
+  http.useHTTP10(true);
   http.setTimeout(8000);
 
   String roomEnc = String(SATELLITE_ROOM);
@@ -410,26 +449,24 @@ void pollNeptuneHub() {
   const char* headerKeys[] = {
     "X-Satellite-Volume",
     "X-Satellite-Muted",
+    "X-Satellite-Action",
     "X-Job-Kind",
     "X-Job-Text"
   };
-  http.collectHeaders(headerKeys, 4);
-
-  if (strlen(NEPTUNE_API_KEY) > 0) {
-    http.addHeader("X-API-Key", NEPTUNE_API_KEY);
-  }
+  http.collectHeaders(headerKeys, 5);
+  if (strlen(NEPTUNE_API_KEY) > 0) http.addHeader("X-API-Key", NEPTUNE_API_KEY);
 
   int httpCode = http.GET();
+  String action = "";
   if (httpCode == 200 || httpCode == 204) {
-    String volStr = http.header("X-Satellite-Volume");
+    String volStr  = http.header("X-Satellite-Volume");
     String muteStr = http.header("X-Satellite-Muted");
+    action         = http.header("X-Satellite-Action");
     if (volStr.length() > 0) {
       float v = volStr.toFloat();
       if (v >= 0.05f && v <= 1.0f) speakerVolume = v;
     }
-    if (muteStr.length() > 0) {
-      isMuted = (muteStr == "1");
-    }
+    if (muteStr.length() > 0) isMuted = (muteStr == "1");
   }
 
   if (httpCode == 200) {
@@ -441,38 +478,42 @@ void pollNeptuneHub() {
     http.end();
 
     if (wavBytes > 44) {
-      playAnnounceChime();
+      pauseWakeNet();
+      playIntercomChime();
       playWavFromMemory(respBuffer, wavBytes);
       setStatusLed(0, 28, 0);
+      resumeWakeNet();
     }
   } else {
     http.end();
   }
+
+  if (action == "listen") {
+    sendRoomIntercomReply();
+  }
 }
 
-// --------------------- Conversation Cycle ---------------------
+// --------------------- AI Conversation Cycle ---------------------
 void runVoiceInteraction() {
+  pauseWakeNet();
   playWakeChime();
   size_t wavLen = recordUtterance(false, 0);
   playDoneChime();
 
   bool wantsFollowup = sendToNeptuneBinary(wavLen);
 
-  // Continuous follow-up loop (up to 3 chained follow-ups)
   int followups = 0;
   while (FOLLOWUP_ENABLED && wantsFollowup && followups < 3) {
     playFollowupChime();
     size_t nextWav = recordUtterance(true, FOLLOWUP_WAIT_MS);
-    if (nextWav == 0) {
-      Serial.println("[MIC] Follow-up window closed.");
-      break;
-    }
+    if (nextWav == 0) break;
     playDoneChime();
     wantsFollowup = sendToNeptuneBinary(nextWav);
     followups++;
   }
 
-  setStatusLed(0, 28, 0); // Back to Ready
+  setStatusLed(0, 28, 0);
+  resumeWakeNet();
   lastPollMs = millis();
 }
 
@@ -480,7 +521,7 @@ void runVoiceInteraction() {
 void setup() {
   Serial.begin(115200);
   delay(800);
-  Serial.println("\n=== Neptune-AI Voice Satellite v2.0 MAX (ESP32-S3) ===");
+  Serial.println("\n=== Neptune-AI Voice Satellite v3.0 (WakeNet + Intercom) ===");
 
   pinMode(BOOT_BTN, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(BOOT_BTN), onBootBtnISR, FALLING);
@@ -493,7 +534,6 @@ void setup() {
     setStatusLed(40, 0, 0);
     while (true) delay(1000);
   }
-  Serial.printf("[MEM] Free PSRAM: %u bytes\n", (unsigned)ESP.getFreePsram());
 
   // Init INMP441 Microphone
   i2sMic.setPins(MIC_SCK, MIC_WS, -1, MIC_SD);
@@ -520,19 +560,27 @@ void setup() {
     Serial.print(".");
   }
 
-  // Unique Satellite ID from MAC tail (e.g. neptune-sat-a1b2)
   String mac = WiFi.macAddress();
   mac.replace(":", "");
   mac.toLowerCase();
   satelliteId = "neptune-sat-" + mac.substring(mac.length() - 4);
-
   Serial.printf("\n[WIFI] Connected! IP: %s | ID: %s | Room: %s\n",
                 WiFi.localIP().toString().c_str(), satelliteId.c_str(), SATELLITE_ROOM);
 
   playBootChime();
-  pollNeptuneHub(); // Register immediately in Cockpit!
+  pollNeptuneHub();
+
+#if ENABLE_WAKENET
+  ESP_SR.onEvent(onSrEvent);
+  if (ESP_SR.begin(i2sMic, nullptr, 0, SR_CHANNELS_MONO, SR_MODE_WAKEWORD)) {
+    Serial.println("[WAKENET] Active! Say \"Hi ESP\" to wake Neptune-AI.");
+  } else {
+    Serial.println("[WAKENET] Init failed — BOOT button & Intercom still active.");
+  }
+#endif
+
   setStatusLed(0, 28, 0); // Green = Ready
-  Serial.println("[READY] Press BOOT to talk! Follow-up mode & Cockpit push audio active.");
+  Serial.println("[READY] Say \"Hi ESP\", tap BOOT for AI, or hold BOOT 1.2s for Room Intercom.");
 }
 
 void loop() {
@@ -543,39 +591,30 @@ void loop() {
     return;
   }
 
-  bool triggered = false;
-
-  // 1. BOOT Button Trigger (ISR + direct read so presses during hub poll are never missed)
-  if (bootBtnPressed || digitalRead(BOOT_BTN) == LOW) {
-    bootBtnPressed = false;
-    delay(40);
-    triggered = true;
-    while (digitalRead(BOOT_BTN) == LOW) delay(10);
-  }
-
-  // 2. Optional Hands-Free VAD Trigger
-  if (!triggered && HANDS_FREE_VAD) {
-    int32_t rxBuf[256];
-    size_t bytesRead = i2sMic.readBytes((char*)rxBuf, sizeof(rxBuf));
-    size_t n = bytesRead / sizeof(int32_t);
-    if (n > 0) {
-      int64_t sumAbs = 0;
-      for (size_t i = 0; i < n; i++) {
-        int32_t s = constrain(rxBuf[i] >> 14, -32768, 32767);
-        sumAbs += abs(s);
-      }
-      if ((int)(sumAbs / n) > VAD_START_THRESH) {
-        triggered = true;
-      }
-    }
-  }
-
-  if (triggered) {
+  // 1. WakeNet Trigger ("Hi ESP")
+  if (wakeWordDetected) {
+    wakeWordDetected = false;
+    Serial.println("[WAKENET] Wake word detected!");
     runVoiceInteraction();
     return;
   }
 
-  // 3. Periodic Heartbeat + Push Audio Poll
+  // 2. BOOT Button Trigger (Short press = AI, Long press 1.2s = Room Intercom -> Phone)
+  if (bootBtnPressed || digitalRead(BOOT_BTN) == LOW) {
+    bootBtnPressed = false;
+    unsigned long pressStart = millis();
+    while (digitalRead(BOOT_BTN) == LOW && (millis() - pressStart) < 1300) {
+      delay(15);
+    }
+    if (millis() - pressStart >= 1200) {
+      sendRoomIntercomReply();
+    } else {
+      runVoiceInteraction();
+    }
+    return;
+  }
+
+  // 3. Periodic Heartbeat + Push Audio + Intercom Listen Poll
   if (millis() - lastPollMs >= (unsigned long)POLL_INTERVAL_MS) {
     lastPollMs = millis();
     pollNeptuneHub();

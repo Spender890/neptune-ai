@@ -4,6 +4,7 @@ import * as http from 'http';
 import * as https from 'https';
 import type { FastifyError, FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { NeptuneEngine } from './engine';
+import { convertToWav16k } from './speech';
 import type { AdhanConfig } from './adhan';
 import type { NodeCategory, ProbeType } from './monitor';
 
@@ -54,7 +55,8 @@ export function registerRoutes(fastify: FastifyInstance, engine: NeptuneEngine):
         requestPath === '/api/health' ||
         requestPath === '/api/door/quick-unlock' ||
         requestPath === '/api/intercom/ring' ||
-        requestPath.startsWith('/api/adhan/audio/')
+        requestPath.startsWith('/api/adhan/audio/') ||
+        requestPath.startsWith('/api/satellites/intercom/clip/')
       ) {
         return;
       }
@@ -643,6 +645,11 @@ export function registerRoutes(fastify: FastifyInstance, engine: NeptuneEngine):
       reply.header('X-Satellite-Muted', sat.muted ? '1' : '0');
       reply.header('X-Satellite-Room', sat.room.replace(/[^\x20-\x7E]/g, ' ').slice(0, 48));
 
+      if (engine.satellites.consumeListen(satId)) {
+        reply.header('X-Satellite-Action', 'listen');
+        return reply.status(204).send();
+      }
+
       const job = engine.satellites.popNextJob(satId);
       if (!job) {
         return reply.status(204).send();
@@ -694,6 +701,105 @@ export function registerRoutes(fastify: FastifyInstance, engine: NeptuneEngine):
       const { text, targetId, kind } = request.body || {};
       const res = await engine.broadcastToSatellites(text || '', targetId || 'all', kind || 'broadcast');
       return reply.status(res.statusCode).send(res.body);
+    }
+  );
+
+  // Two-Way Room Intercom: Phone/Cockpit -> Satellite Speaker OR House Speakers (VLC)
+  fastify.post(
+    '/api/satellites/intercom/talk',
+    async (
+      request: FastifyRequest<{ Body: { audio?: string; output?: 'satellite' | 'house_speakers'; targetId?: string } }>,
+      reply: FastifyReply
+    ) => {
+      const { audio, output = 'satellite', targetId = 'all' } = request.body || {};
+      if (!audio || typeof audio !== 'string') {
+        return reply.status(400).send({ error: 'Base64 audio is required.' });
+      }
+      const rawBuf = Buffer.from(audio, 'base64');
+      const wav = await convertToWav16k(rawBuf);
+      if (!wav || wav.length <= 44) {
+        return reply.status(400).send({ error: 'Failed to decode recorded audio.' });
+      }
+
+      if (output === 'house_speakers') {
+        const clipId = engine.satellites.saveIntercomClip(wav);
+        const host = String(request.headers.host || '192.168.1.16').split(':')[0];
+        const clipUrl = `http://${host}/api/satellites/intercom/clip/${clipId}.wav`;
+        const haRes = await engine.haClient.callService('media_player', 'play_media', engine.config.speakerEntity, {
+          media_content_id: clipUrl,
+          media_content_type: 'music',
+        });
+        return reply.status(200).send({
+          success: haRes.success,
+          output: 'house_speakers',
+          clipUrl,
+          message: haRes.success ? 'Played your voice on House Speakers.' : (haRes.message || 'House speaker playback failed.'),
+        });
+      }
+
+      const queued = engine.satellites.enqueueAudio(wav, 'Live Intercom Voice', 'intercom', targetId || 'all');
+      return reply.status(200).send({
+        success: queued.queuedFor.length > 0,
+        output: 'satellite',
+        queuedFor: queued.queuedFor,
+        message:
+          queued.queuedFor.length > 0
+            ? `Sent your voice to ${queued.queuedFor.length} satellite(s).`
+            : 'No matching online satellite found.',
+      });
+    }
+  );
+
+  fastify.get(
+    '/api/satellites/intercom/clip/:filename',
+    async (request: FastifyRequest<{ Params: { filename: string } }>, reply: FastifyReply) => {
+      const id = String(request.params.filename || '').replace(/\.wav$/i, '');
+      const wav = engine.satellites.getIntercomClip(id);
+      if (!wav) return reply.status(404).send({ error: 'Intercom clip not found.' });
+      reply.header('Content-Type', 'audio/wav');
+      reply.header('Content-Length', String(wav.length));
+      return reply.status(200).send(wav);
+    }
+  );
+
+  // Trigger a satellite to open its mic and send a voice reply back to Phone/Cockpit
+  fastify.post(
+    '/api/satellites/:id/listen',
+    async (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
+      const ok = engine.satellites.requestListen(request.params.id);
+      if (!ok) return reply.status(404).send({ error: 'Satellite not found.' });
+      return reply.status(200).send({ success: true, message: 'Listening request sent to satellite.' });
+    }
+  );
+
+  // Satellite uploads raw room mic WAV for Phone/Cockpit playback
+  fastify.post(
+    '/api/satellites/intercom/reply',
+    async (request: FastifyRequest<{ Querystring: { id?: string; room?: string } }>, reply: FastifyReply) => {
+      const satId = String(request.headers['x-satellite-id'] || request.query?.id || 'esp32-satellite');
+      const satRoom = String(request.headers['x-satellite-room'] || request.query?.room || 'Living Room');
+      const wavBuf = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
+      if (wavBuf.length <= 44) {
+        return reply.status(400).send({ error: 'Empty WAV reply.' });
+      }
+      const saved = engine.satellites.storeRoomReply(satId, satRoom, wavBuf);
+      return reply.status(200).send({ success: true, id: saved.id, room: saved.room });
+    }
+  );
+
+  fastify.get('/api/satellites/intercom/latest', async () => ({
+    reply: engine.satellites.getLatestRoomReplyMeta(),
+  }));
+
+  fastify.get(
+    '/api/satellites/intercom/reply/:filename',
+    async (request: FastifyRequest<{ Params: { filename: string } }>, reply: FastifyReply) => {
+      const id = String(request.params.filename || '').replace(/\.wav$/i, '');
+      const wav = engine.satellites.getRoomReplyWav(id);
+      if (!wav) return reply.status(404).send({ error: 'Room reply not found.' });
+      reply.header('Content-Type', 'audio/wav');
+      reply.header('Content-Length', String(wav.length));
+      return reply.status(200).send(wav);
     }
   );
 
