@@ -986,19 +986,31 @@ def vision_loop():
                                 if len(runtime_state["entered"]) >= passcode_len:
                                     if runtime_state["entered"][:passcode_len] == passcode:
                                         print(f"[Vision] Hand-sign PIN matched! Unlocking {cfg['target_door']}")
-                                        ok, msg = trigger_door_unlock(cfg["target_door"])
-                                        snap = save_event_snapshot(frame, f"UNLOCKED: {cfg['target_door']}")
-                                        post_backend_event("unlock_success", f"Front door unlocked via Smart Access ({msg})", snap, runtime_state["last_transcript"], cfg)
-                                        if cfg["outdoor_chime"]:
-                                            play_outdoor_chime_async("unlock", rtsp_url)
                                         runtime_state["failed_attempts"] = 0
                                         runtime_state["cooldown_until"] = now + cfg["unlock_cooldown"]
-                                        runtime_state["last_unlock"] = {"timestamp": int(now * 1000), "door": cfg["target_door"], "success": ok, "message": msg}
                                         runtime_state["status"] = "unlocked"
+                                        frame_copy = frame.copy()
+                                        transcript_copy = runtime_state["last_transcript"]
+                                        cfg_copy = dict(cfg)
+                                        def _do_unlock_async(fc=frame_copy, tc=transcript_copy, cc=cfg_copy, ru=rtsp_url, ts=now):
+                                            ok, msg = trigger_door_unlock(cc["target_door"])
+                                            snap = save_event_snapshot(fc, f"UNLOCKED: {cc['target_door']}")
+                                            post_backend_event("unlock_success", f"Front door unlocked via Smart Access ({msg})", snap, tc, cc)
+                                            if cc["outdoor_chime"]:
+                                                play_outdoor_chime_async("unlock", ru)
+                                            with state_lock:
+                                                runtime_state["last_unlock"] = {"timestamp": int(ts * 1000), "door": cc["target_door"], "success": ok, "message": msg}
+                                        threading.Thread(target=_do_unlock_async, daemon=True).start()
                                     else:
                                         runtime_state["failed_attempts"] += 1
-                                        snap = save_event_snapshot(frame, f"WRONG PIN ({runtime_state['failed_attempts']}/{cfg['max_attempts']})")
-                                        post_backend_event("unlock_failed", f"Wrong hand-sign PIN ({runtime_state['failed_attempts']}/{cfg['max_attempts']})", snap, runtime_state["last_transcript"], cfg)
+                                        attempts = runtime_state["failed_attempts"]
+                                        frame_copy = frame.copy()
+                                        transcript_copy = runtime_state["last_transcript"]
+                                        cfg_copy = dict(cfg)
+                                        def _do_fail_async(fc=frame_copy, tc=transcript_copy, cc=cfg_copy, att=attempts):
+                                            snap = save_event_snapshot(fc, f"WRONG PIN ({att}/{cc['max_attempts']})")
+                                            post_backend_event("unlock_failed", f"Wrong hand-sign PIN ({att}/{cc['max_attempts']})", snap, tc, cc)
+                                        threading.Thread(target=_do_fail_async, daemon=True).start()
                                         if cfg["outdoor_chime"]:
                                             play_outdoor_chime_async("error", rtsp_url)
                                         runtime_state["entered"] = []
@@ -1116,7 +1128,10 @@ class VisionHandler(BaseHTTPRequestHandler):
     def do_GET(self):
         global active_stream_clients
         if self.path == "/health":
-            self._send_json(200, {"ok": True, "service": "neptune-vision"})
+            with state_lock:
+                enabled = bool(config.get("enabled", False))
+                source_mode = runtime_state.get("source_mode", "idle")
+            self._send_json(200, {"ok": True, "service": "neptune-vision", "enabled": enabled, "source_mode": source_mode})
             return
 
         if self.path == "/status":
@@ -1218,7 +1233,14 @@ class VisionHandler(BaseHTTPRequestHandler):
         self._send_json(404, {"error": "Not found"})
 
     def do_POST(self):
-        length = int(self.headers.get("Content-Length", "0") or 0)
+        try:
+            length = int(self.headers.get("Content-Length", "0") or 0)
+        except ValueError:
+            self._send_json(400, {"error": "Invalid Content-Length"})
+            return
+        if length < 0 or length > 1024 * 1024:
+            self._send_json(413, {"error": "Payload too large"})
+            return
         raw = self.rfile.read(length) if length > 0 else b"{}"
         try:
             body = json.loads(raw.decode("utf-8"))

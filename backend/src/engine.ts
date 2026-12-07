@@ -992,8 +992,10 @@ export class NeptuneEngine {
     const replySpeech = typeof bodyObj.speech === 'string' ? bodyObj.speech : 'Done.';
     this.satellites.recordInteraction(satId, transcript, replySpeech, meta.ip);
 
-    // Record turn in Ollama short-term memory so follow-ups have full context
-    this.ollamaAgent.recordTurn(transcript, replySpeech);
+    // Record turn in Ollama short-term memory only if Ollama didn't already record it
+    if (bodyObj.path !== 'llm-conversational') {
+      this.ollamaAgent.recordTurn(transcript, replySpeech);
+    }
 
     let wavOut: Buffer | null = null;
     try {
@@ -1523,8 +1525,28 @@ export class NeptuneEngine {
       }
 
       if (fpResult.intent === 'siri_weather') {
+        const w = await this.brain.getWeather();
+        if (w) {
+          const speech = `It's currently ${w.tempC} degrees and ${w.condition} in ${w.location}, with a high of ${w.highC} and a low of ${w.lowC}.`;
+          this.brain.pushDisplayCard({
+            type: 'weather',
+            title: `${w.location} Weather`,
+            subtitle: `${w.tempC}°C · ${w.condition}`,
+            speech,
+            facts: [
+              { label: 'Feels Like', value: `${w.feelsLikeC}°C` },
+              { label: 'High / Low', value: `${w.highC}° / ${w.lowC}°C` },
+              { label: 'Humidity', value: `${w.humidity}%` },
+              { label: 'Wind', value: `${w.windKmh} km/h` },
+            ],
+          }, 30000);
+          return {
+            statusCode: 200,
+            body: { path: 'fast-path-siri-weather', latency_ms: Date.now() - startTime, speech, success: true, weather: w },
+          };
+        }
         const weatherState = await this.haClient.getState('weather.home');
-        let speech = 'Weather information is currently unavailable from Home Assistant.';
+        let speech = 'Weather information is currently unavailable right now.';
         if (weatherState.success && weatherState.state) {
           const attrs = weatherState.attributes || {};
           const temp = attrs.temperature !== undefined ? `${attrs.temperature}${attrs.temperature_unit || '°C'}` : '';
@@ -1726,6 +1748,15 @@ export class NeptuneEngine {
               success: false,
             },
           };
+        }
+
+        if (/\btimer\b/i.test(text)) {
+          const sec = Math.max(1, Math.round(fpResult.data.duration_minutes * 60));
+          const timer = this.brain.createTimer(fpResult.data.title || 'Timer', sec);
+          this.brain.pushDisplayCard(
+            { type: 'timer', title: `Timer: ${timer.label}`, speech: fpResult.confirmation_speech || `Timer set for ${timer.label}.` },
+            15000
+          );
         }
 
         try {

@@ -616,6 +616,20 @@
   </div>
 
   <script>
+    // Attach saved NEPTUNE_API_KEY automatically to all /api/* requests
+    (function () {
+      const _origFetch = window.fetch.bind(window);
+      window.fetch = function (input, init) {
+        const url = typeof input === 'string' ? input : (input && input.url) || '';
+        const key = localStorage.getItem('neptune_api_key') || '';
+        if (key && url.startsWith('/api/')) {
+          const headers = new Headers((init && init.headers) || {});
+          if (!headers.has('X-API-Key')) headers.set('X-API-Key', key);
+          return _origFetch(input, Object.assign({}, init, { headers }));
+        }
+        return _origFetch(input, init);
+      };
+    })();
     const GALLERY_PHOTOS = [
       'https://images.unsplash.com/photo-1512453979798-5ea266f8880c?auto=format&fit=crop&w=1920&q=80',
       'https://images.unsplash.com/photo-1509316975850-ff9c5deb0cd9?auto=format&fit=crop&w=1920&q=80',
@@ -744,7 +758,10 @@
           URL.revokeObjectURL(url);
           if (currentAudio === audio) setWaveform(false);
         };
-        await audio.play().catch(() => setWaveform(false));
+        await audio.play().catch(() => {
+          URL.revokeObjectURL(url);
+          setWaveform(false);
+        });
       } catch (e) {
         setWaveform(false);
       }
@@ -898,8 +915,8 @@
         rBox.innerHTML = rems
           .map((r) => `
             <div class="item-row">
-              <span>&#128276; ${escapeHtml(r.task)}</span>
-              <span style="font-size:11px;color:var(--muted);">${escapeHtml(new Date(r.triggerTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</span>
+              <span>&#128276; ${escapeHtml(r.title || r.task || 'Reminder')}</span>
+              <span style="font-size:11px;color:var(--muted);">${escapeHtml(new Date(r.due_at || r.triggerTime || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</span>
             </div>
           `)
           .join('');

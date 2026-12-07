@@ -85,6 +85,11 @@ float  speakerVolume = 0.75f;
 bool   isMuted       = false;
 unsigned long lastPollMs = 0;
 
+volatile bool bootBtnPressed = false;
+void IRAM_ATTR onBootBtnISR() {
+  bootBtnPressed = true;
+}
+
 // --------------------- Status RGB LED ---------------------
 void setStatusLed(uint8_t r, uint8_t g, uint8_t b) {
 #ifdef RGB_BUILTIN
@@ -212,7 +217,7 @@ size_t readHttpToPsram(HTTPClient& http, uint8_t* dst, size_t maxBytes) {
   size_t totalRead = 0;
   unsigned long lastDataMs = millis();
 
-  while (http.connected() && (contentLen > 0 || contentLen == -1)) {
+  while ((http.connected() || stream->available() > 0) && (contentLen > 0 || contentLen == -1)) {
     size_t avail = stream->available();
     if (avail > 0) {
       size_t toRead = min(avail, maxBytes - totalRead);
@@ -318,6 +323,7 @@ bool sendToNeptuneBinary(size_t wavLen) {
   client.setInsecure();
 
   HTTPClient http;
+  http.useHTTP10(true); // Disable HTTP/1.1 chunked encoding for clean raw WAV streaming
   http.setTimeout(30000);
 
   String url = String(NEPTUNE_HOST) + "/api/voice/satellite";
@@ -388,6 +394,7 @@ void pollNeptuneHub() {
   client.setInsecure();
 
   HTTPClient http;
+  http.useHTTP10(true); // Disable HTTP/1.1 chunked encoding for clean raw WAV streaming
   http.setTimeout(8000);
 
   String roomEnc = String(SATELLITE_ROOM);
@@ -476,6 +483,7 @@ void setup() {
   Serial.println("\n=== Neptune-AI Voice Satellite v2.0 MAX (ESP32-S3) ===");
 
   pinMode(BOOT_BTN, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(BOOT_BTN), onBootBtnISR, FALLING);
   setStatusLed(32, 24, 0); // Yellow = Booting
 
   wavBuffer  = (uint8_t*)ps_malloc(MAX_WAV_BYTES);
@@ -537,13 +545,12 @@ void loop() {
 
   bool triggered = false;
 
-  // 1. BOOT Button Trigger
-  if (digitalRead(BOOT_BTN) == LOW) {
+  // 1. BOOT Button Trigger (ISR + direct read so presses during hub poll are never missed)
+  if (bootBtnPressed || digitalRead(BOOT_BTN) == LOW) {
+    bootBtnPressed = false;
     delay(40);
-    if (digitalRead(BOOT_BTN) == LOW) {
-      triggered = true;
-      while (digitalRead(BOOT_BTN) == LOW) delay(10);
-    }
+    triggered = true;
+    while (digitalRead(BOOT_BTN) == LOW) delay(10);
   }
 
   // 2. Optional Hands-Free VAD Trigger

@@ -125,6 +125,10 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    environment:
+      - WHISPER_HOST=${WHISPER_HOST:-whisper}
+      - PIPER_HOST=${PIPER_HOST:-piper}
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://ollama:11434}
     volumes:
       - neptune_app_data:/app/data
       - ./config:/app/config:ro

@@ -830,6 +830,20 @@
   <div class="toast" id="toast"></div>
 
   <script>
+    // Attach saved NEPTUNE_API_KEY automatically to all /api/* requests
+    (function () {
+      const _origFetch = window.fetch.bind(window);
+      window.fetch = function (input, init) {
+        const url = typeof input === 'string' ? input : (input && input.url) || '';
+        const key = localStorage.getItem('neptune_api_key') || '';
+        if (key && url.startsWith('/api/')) {
+          const headers = new Headers((init && init.headers) || {});
+          if (!headers.has('X-API-Key')) headers.set('X-API-Key', key);
+          return _origFetch(input, Object.assign({}, init, { headers }));
+        }
+        return _origFetch(input, init);
+      };
+    })();
     const SVG_W = 1600;
     const SVG_H = 1000;
     const STORAGE_POS_KEY = 'neptune_map_positions_v3';

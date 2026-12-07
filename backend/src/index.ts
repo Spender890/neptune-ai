@@ -170,10 +170,14 @@ export function registerRoutes(fastify: FastifyInstance, engine: NeptuneEngine):
   fastify.get(
     '/api/door/quick-unlock',
     async (request: FastifyRequest<{ Querystring: { token?: string; door?: string } }>, reply: FastifyReply) => {
-      const queryToken = request.query?.token;
+      const queryToken = String(request.query?.token || '');
       const doorParam = request.query?.door || 'door1';
-      const expectedToken = engine.intercomManager.config.quickDoorToken;
-      if (expectedToken && queryToken !== expectedToken) {
+      const expectedToken = String(engine.intercomManager.config.quickDoorToken || '');
+      const tokenMatches =
+        expectedToken.length > 0 &&
+        queryToken.length === expectedToken.length &&
+        crypto.timingSafeEqual(Buffer.from(queryToken, 'utf-8'), Buffer.from(expectedToken, 'utf-8'));
+      if (!tokenMatches) {
         return reply.status(403).send({ error: 'Forbidden: Invalid quick-unlock token.' });
       }
       const res = await engine.unlockDoor(doorParam);
@@ -292,6 +296,11 @@ export function registerRoutes(fastify: FastifyInstance, engine: NeptuneEngine):
         'Content-Type': contentType,
         'Cache-Control': 'no-store, no-cache, must-revalidate',
         Pragma: 'no-cache',
+      });
+      upstreamRes.on('error', () => {
+        if (!reply.raw.writableEnded) {
+          reply.raw.end();
+        }
       });
       upstreamRes.pipe(reply.raw);
     });

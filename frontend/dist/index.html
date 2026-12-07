@@ -732,7 +732,7 @@
       font-size: 1rem;
       font-weight: 700;
       font-family: monospace;
-      color: var(--text-main);
+      color: var(--text);
     }
   </style>
 </head>
@@ -2659,7 +2659,7 @@
             <div style="display:flex; align-items:center; gap:0.55rem; background: rgba(0,0,0,0.3); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.45rem 0.6rem;">
               ${thumb}
               <div style="flex:1; min-width:0;">
-                <div style="font-size: 0.78rem; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${safeMsg}</div>
+                <div style="font-size: 0.78rem; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${safeMsg}</div>
                 <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 0.15rem;">${safeTime} ${modeBadge}</div>
               </div>
               ${safeId ? `<button class="ctrl-btn" onclick="deleteVisionEvent('${safeId}')" title="Delete snapshot" style="padding: 0.2rem 0.45rem; font-size: 0.72rem; color: #fca5a5; border-color: rgba(239,68,68,0.3);">&times;</button>` : ''}
@@ -2794,7 +2794,7 @@
             <div style="background: rgba(0,0,0,0.28); border: 1px solid var(--card-border); border-radius: 8px; padding: 0.45rem 0.6rem;">
               <div style="display:flex; align-items:center; justify-content:space-between; gap:0.4rem;">
                 <div style="min-width:0;">
-                  <span style="font-size:0.78rem; font-weight:600; color:var(--text-main);">${safeName}</span>
+                  <span style="font-size:0.78rem; font-weight:600; color:var(--text);">${safeName}</span>
                   <span style="font-size:0.68rem; color:${statusColor}; margin-left:0.35rem;">&bull; ${statusLabel}</span>
                   <div style="font-size:0.68rem; color:var(--text-muted); font-family:monospace;">${safeCode} &bull; ${escapeHtml(p.door)}</div>
                 </div>
@@ -2895,6 +2895,7 @@
 
         const listEl = document.getElementById('satellites-list');
         if (!listEl) return;
+        if (listEl.contains(document.activeElement)) return;
         if (sats.length === 0) {
           listEl.innerHTML = '<div style="color:var(--text-muted); font-size:0.85rem; padding:0.75rem;">No ESP32-S3 satellites connected yet. Flash <code>firmware/neptune_satellite/neptune_satellite.ino</code> and power it on — it will appear here automatically.</div>';
           return;
