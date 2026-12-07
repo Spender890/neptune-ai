@@ -15,6 +15,7 @@ import { IntercomManager, type DoorUnlockResult } from './intercom';
 import { AdhanManager, type AdhanConfig } from './adhan';
 import { HomeMonitor, type MonitorTopologySnapshot, type NodeCategory, type ProbeType } from './monitor';
 import { NeptuneBrain } from './assistant';
+import { SatelliteManager, type SatelliteAudioJob } from './satellites';
 import { generateQrSvg } from './qr';
 import { performHttpRequest } from './httpClient';
 import { synthesizeSpeechWyoming, transcribeAudioWyoming } from './speech';
@@ -235,6 +236,7 @@ export class NeptuneEngine {
   public readonly adhanManager: AdhanManager;
   public readonly homeMonitor: HomeMonitor;
   public readonly brain: NeptuneBrain;
+  public readonly satellites: SatelliteManager;
   private readonly hasInjectedOllama: boolean;
   private visionEvents: Array<Record<string, unknown>> = [];
   private guestPasses: GuestPass[] = [];
@@ -261,6 +263,7 @@ export class NeptuneEngine {
       new AdhanManager(this.config.dataDir, this.haClient, this.webOSManager, this.config.speakerEntity);
     this.homeMonitor = deps.homeMonitor || new HomeMonitor(this.config, this.haClient);
     this.brain = new NeptuneBrain(this.config.dataDir);
+    this.satellites = new SatelliteManager(this.config.dataDir);
     this.visionEvents = this.loadVisionEvents();
     this.guestPasses = this.loadGuestPasses();
   }
@@ -938,6 +941,111 @@ export class NeptuneEngine {
         latency_ms: Date.now() - start,
       },
     };
+  }
+
+  /**
+   * Fast zero-base64 binary voice pipeline for ESP32-S3 Voice Satellites.
+   * Accepts raw WAV bytes in, returns raw Piper WAV bytes out.
+   */
+  public async handleSatelliteVoice(
+    wavBuf: Buffer,
+    meta: { id: string; room?: string; ip?: string }
+  ): Promise<{
+    statusCode: number;
+    wav: Buffer | null;
+    transcript: string;
+    reply: string;
+    latencyMs: number;
+    followup: boolean;
+  }> {
+    const start = Date.now();
+    const satId = meta.id || 'esp32-satellite';
+    this.satellites.heartbeat({ id: satId, room: meta.room, ip: meta.ip });
+
+    let transcript = '';
+    if (wavBuf && wavBuf.length > 44) {
+      try {
+        transcript = (await transcribeAudioWyoming(wavBuf)).trim();
+      } catch (err) {
+        console.error('Satellite Whisper STT error:', err);
+      }
+    }
+
+    if (!transcript) {
+      return {
+        statusCode: 204,
+        wav: null,
+        transcript: '',
+        reply: '',
+        latencyMs: Date.now() - start,
+        followup: false,
+      };
+    }
+
+    const cmdRes = await this.handleCommand({
+      text: transcript,
+      caller_id: satId,
+      caller_name: meta.room || satId,
+    });
+
+    const bodyObj = cmdRes.body as Record<string, unknown>;
+    const replySpeech = typeof bodyObj.speech === 'string' ? bodyObj.speech : 'Done.';
+    this.satellites.recordInteraction(satId, transcript, replySpeech, meta.ip);
+
+    // Record turn in Ollama short-term memory so follow-ups have full context
+    this.ollamaAgent.recordTurn(transcript, replySpeech);
+
+    let wavOut: Buffer | null = null;
+    try {
+      const synthesized = await synthesizeSpeechWyoming(replySpeech);
+      if (synthesized && synthesized.length > 44) {
+        wavOut = synthesized;
+      }
+    } catch (err) {
+      console.error('Satellite Piper TTS error:', err);
+    }
+
+    return {
+      statusCode: 200,
+      wav: wavOut,
+      transcript,
+      reply: replySpeech,
+      latencyMs: Date.now() - start,
+      followup: true,
+    };
+  }
+
+  public async broadcastToSatellites(
+    text: string,
+    targetId: string = 'all',
+    kind: SatelliteAudioJob['kind'] = 'broadcast'
+  ): Promise<{ statusCode: number; body: Record<string, unknown> }> {
+    const cleanText = String(text || '').trim();
+    if (!cleanText) {
+      return { statusCode: 400, body: { error: 'Announcement text is required.' } };
+    }
+    try {
+      const wav = await synthesizeSpeechWyoming(cleanText);
+      if (!wav || wav.length <= 44) {
+        return { statusCode: 502, body: { error: 'Piper TTS failed to synthesize audio.' } };
+      }
+      const res = this.satellites.enqueueAudio(wav, cleanText, kind, targetId);
+      return {
+        statusCode: 200,
+        body: {
+          success: true,
+          text: cleanText,
+          kind,
+          queuedFor: res.queuedFor,
+          skippedMuted: res.skippedMuted,
+        },
+      };
+    } catch (err: unknown) {
+      return {
+        statusCode: 500,
+        body: { error: err instanceof Error ? err.message : 'Satellite broadcast failed.' },
+      };
+    }
   }
 
   public async placeOutboundCall(to: string, message: string, from?: string) {
@@ -1873,12 +1981,22 @@ export class NeptuneEngine {
         };
       }
 
+      const speech = llmRes.content || 'I processed your request.';
+      this.brain.pushDisplayCard(
+        {
+          type: 'answer',
+          title: text.length > 64 ? `${text.slice(0, 61)}...` : text,
+          subtitle: `Neptune AI (${this.config.llmModel})`,
+          speech,
+        },
+        30000
+      );
       return {
         statusCode: 200,
         body: {
           path: 'llm-conversational',
           latency_ms: Date.now() - startTime,
-          speech: llmRes.content,
+          speech,
         },
       };
     }

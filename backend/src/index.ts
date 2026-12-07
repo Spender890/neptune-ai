@@ -574,6 +574,120 @@ export function registerRoutes(fastify: FastifyInstance, engine: NeptuneEngine):
     })
   );
 
+  // Raw binary WAV parser for zero-overhead ESP32-S3 Voice Satellite uploads
+  fastify.addContentTypeParser(['audio/wav', 'application/octet-stream'], { parseAs: 'buffer' }, (_req, body, done) => {
+    done(null, body);
+  });
+
+  // Fast Binary Voice Endpoint for ESP32-S3 Satellites (raw WAV in -> raw WAV out)
+  fastify.post(
+    '/api/voice/satellite',
+    async (
+      request: FastifyRequest<{ Querystring: { id?: string; room?: string } }>,
+      reply: FastifyReply
+    ) => {
+      const satId = String(request.headers['x-satellite-id'] || request.query?.id || 'esp32-satellite');
+      const satRoom = String(request.headers['x-satellite-room'] || request.query?.room || 'Living Room');
+      const clientIp = String(request.headers['x-forwarded-for'] || request.ip || 'unknown').split(',')[0].trim();
+      const wavBuf = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
+
+      const res = await engine.handleSatelliteVoice(wavBuf, { id: satId, room: satRoom, ip: clientIp });
+      const safeHeader = (s: string) => s.replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240);
+
+      reply.header('X-Neptune-Transcript', safeHeader(res.transcript));
+      reply.header('X-Neptune-Reply', safeHeader(res.reply));
+      reply.header('X-Neptune-Followup', res.followup ? '1' : '0');
+      reply.header('X-Neptune-Latency', String(res.latencyMs));
+
+      if (res.statusCode === 204 || !res.wav) {
+        return reply.status(204).send();
+      }
+      reply.header('Content-Type', 'audio/wav');
+      reply.header('Content-Length', String(res.wav.length));
+      return reply.status(200).send(res.wav);
+    }
+  );
+
+  // Satellite Hub: Heartbeat + Push Audio Poll (returns 204 when idle, 200 audio/wav when queued)
+  fastify.get(
+    '/api/satellites/poll',
+    async (
+      request: FastifyRequest<{
+        Querystring: { id?: string; name?: string; room?: string; rssi?: string; fw?: string; uptime?: string };
+      }>,
+      reply: FastifyReply
+    ) => {
+      const q = request.query || {};
+      const satId = String(q.id || request.headers['x-satellite-id'] || 'esp32-satellite');
+      const clientIp = String(request.headers['x-forwarded-for'] || request.ip || 'unknown').split(',')[0].trim();
+      const sat = engine.satellites.heartbeat({
+        id: satId,
+        name: q.name,
+        room: q.room,
+        ip: clientIp,
+        rssi: q.rssi !== undefined ? Number(q.rssi) : undefined,
+        firmware: q.fw,
+        uptimeSec: q.uptime !== undefined ? Number(q.uptime) : undefined,
+      });
+
+      reply.header('X-Satellite-Volume', sat.volume.toFixed(2));
+      reply.header('X-Satellite-Muted', sat.muted ? '1' : '0');
+      reply.header('X-Satellite-Room', sat.room.replace(/[^\x20-\x7E]/g, ' ').slice(0, 48));
+
+      const job = engine.satellites.popNextJob(satId);
+      if (!job) {
+        return reply.status(204).send();
+      }
+
+      reply.header('Content-Type', 'audio/wav');
+      reply.header('Content-Length', String(job.wav.length));
+      reply.header('X-Job-Kind', job.kind);
+      reply.header('X-Job-Text', job.text.replace(/[^\x20-\x7E]/g, ' ').slice(0, 200));
+      return reply.status(200).send(job.wav);
+    }
+  );
+
+  fastify.get('/api/satellites', async () => ({
+    satellites: engine.satellites.listSatellites(),
+  }));
+
+  fastify.post(
+    '/api/satellites/:id/config',
+    async (
+      request: FastifyRequest<{
+        Params: { id: string };
+        Body: { name?: string; room?: string; volume?: number; muted?: boolean };
+      }>,
+      reply: FastifyReply
+    ) => {
+      const updated = engine.satellites.updateConfig(request.params.id, request.body || {});
+      if (!updated) {
+        return reply.status(404).send({ error: 'Satellite not found.' });
+      }
+      return reply.status(200).send({ satellite: updated });
+    }
+  );
+
+  fastify.delete(
+    '/api/satellites/:id',
+    async (request: FastifyRequest<{ Params: { id: string } }>, reply: FastifyReply) => {
+      const removed = engine.satellites.deleteSatellite(request.params.id);
+      return reply.status(200).send({ removed });
+    }
+  );
+
+  fastify.post(
+    '/api/satellites/broadcast',
+    async (
+      request: FastifyRequest<{ Body: { text?: string; targetId?: string; kind?: 'broadcast' | 'alert' | 'adhan' | 'timer' | 'chime' } }>,
+      reply: FastifyReply
+    ) => {
+      const { text, targetId, kind } = request.body || {};
+      const res = await engine.broadcastToSatellites(text || '', targetId || 'all', kind || 'broadcast');
+      return reply.status(res.statusCode).send(res.body);
+    }
+  );
+
   // In-Browser Voice Interaction (Whisper STT + Fast-Path/LLM + Piper TTS)
   fastify.post(
     '/api/voice/interact',

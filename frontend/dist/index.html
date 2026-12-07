@@ -747,6 +747,7 @@
 
       <nav class="sidebar-nav">
         <button class="nav-item active" data-nav="command" onclick="switchCockpitPage('command')">&#127897;&#65039; Command Center</button>
+        <button class="nav-item" data-nav="satellites" onclick="switchCockpitPage('satellites')">&#128225; Voice Satellites</button>
         <button class="nav-item" data-nav="doors" onclick="switchCockpitPage('doors')">&#128682; Doors &amp; Intercom</button>
         <button class="nav-item" data-nav="access" onclick="switchCockpitPage('access')">&#9995; Smart Access &amp; QR</button>
         <button class="nav-item" data-nav="tv" onclick="switchCockpitPage('tv')">&#128250; Media &amp; TV</button>
@@ -1257,6 +1258,37 @@
 
       <div class="reminders-list" id="reminders-container">
         <div style="color: var(--text-muted); font-size: 0.85rem; text-align: center; padding: 1.5rem;">Loading reminders...</div>
+      </div>
+    </div>
+
+    <!-- Voice Satellites Hub -->
+    <div class="card" data-page="satellites">
+      <div class="card-title">
+        <span>&#128226; Broadcast to Voice Satellites</span>
+        <span class="status-val" id="sat-online-badge">0 online</span>
+      </div>
+      <div style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.75rem;">
+        <input id="sat-broadcast-text" class="text-input" style="flex:1; min-width:220px;" placeholder="Type a voice announcement (spoken via Piper Ryan)..." />
+        <select id="sat-broadcast-target" class="select-input" style="min-width:160px;">
+          <option value="all">All Satellites</option>
+        </select>
+        <button class="btn-send" onclick="broadcastSatellite()">Broadcast</button>
+      </div>
+      <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+        <button class="btn-send" style="background:rgba(255,255,255,0.08); color:var(--text);" onclick="quickBroadcast('Dinner is ready! Please come to the dining room.')">Dinner is ready</button>
+        <button class="btn-send" style="background:rgba(255,255,255,0.08); color:var(--text);" onclick="quickBroadcast('Attention: Someone is at the front door.')">Front Door Alert</button>
+        <button class="btn-send" style="background:rgba(255,255,255,0.08); color:var(--text);" onclick="quickBroadcast('Neptune satellite audio check. Loud and clear.')">Test Voice</button>
+      </div>
+      <div id="sat-broadcast-status" style="margin-top:0.65rem; font-size:0.82rem; color:var(--text-muted);"></div>
+    </div>
+
+    <div class="card" data-page="satellites" style="grid-column: 1 / -1;">
+      <div class="card-title">
+        <span>&#128225; ESP32-S3 Voice Satellites</span>
+        <button class="btn-send" style="padding:0.35rem 0.75rem; font-size:0.8rem;" onclick="fetchSatellites()">Refresh</button>
+      </div>
+      <div id="satellites-list" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:0.85rem;">
+        <div style="color:var(--text-muted); font-size:0.85rem;">Waiting for ESP32-S3 satellites to check in...</div>
       </div>
     </div>
 
@@ -2842,8 +2874,109 @@
       }
     }
 
+    // ---------------- Voice Satellites Hub ----------------
+    async function fetchSatellites() {
+      try {
+        const res = await apiFetch('/api/satellites');
+        if (!res.ok) return;
+        const data = await res.json();
+        const sats = Array.isArray(data.satellites) ? data.satellites : [];
+        const onlineCount = sats.filter(s => s.online).length;
+        const badge = document.getElementById('sat-online-badge');
+        if (badge) badge.textContent = `${onlineCount} / ${sats.length} online`;
+
+        const sel = document.getElementById('sat-broadcast-target');
+        if (sel) {
+          const prev = sel.value || 'all';
+          sel.innerHTML = '<option value="all">All Satellites</option>' +
+            sats.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.room)} (${escapeHtml(s.name)})</option>`).join('');
+          sel.value = sats.some(s => s.id === prev) ? prev : 'all';
+        }
+
+        const listEl = document.getElementById('satellites-list');
+        if (!listEl) return;
+        if (sats.length === 0) {
+          listEl.innerHTML = '<div style="color:var(--text-muted); font-size:0.85rem; padding:0.75rem;">No ESP32-S3 satellites connected yet. Flash <code>firmware/neptune_satellite/neptune_satellite.ino</code> and power it on — it will appear here automatically.</div>';
+          return;
+        }
+
+        listEl.innerHTML = sats.map(s => {
+          const dotColor = s.online ? 'var(--success)' : 'var(--danger)';
+          const volPct = Math.round((typeof s.volume === 'number' ? s.volume : 0.75) * 100);
+          return `
+            <div style="background:rgba(0,0,0,0.3); border:1px solid var(--card-border); border-radius:12px; padding:1rem; display:flex; flex-direction:column; gap:0.6rem;">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <div style="font-weight:700; font-size:0.98rem;">
+                  <span style="display:inline-block; width:9px; height:9px; border-radius:50%; background:${dotColor}; margin-right:6px;"></span>
+                  ${escapeHtml(s.room)} <span style="color:var(--text-muted); font-weight:400; font-size:0.8rem;">(${escapeHtml(s.id)})</span>
+                </div>
+                <span style="font-family:monospace; font-size:0.76rem; color:var(--accent);">${escapeHtml(s.ip)} &bull; ${escapeHtml(String(s.rssi || 0))} dBm</span>
+              </div>
+              <div style="font-size:0.8rem; color:var(--text-muted);">
+                ${s.lastTranscript ? `<div>Last heard: <strong style="color:var(--text);">"${escapeHtml(s.lastTranscript)}"</strong></div>` : '<div>Ready for voice commands</div>'}
+                ${s.lastReply ? `<div style="margin-top:2px;">Replied: ${escapeHtml(s.lastReply)}</div>` : ''}
+              </div>
+              <div style="display:flex; align-items:center; gap:0.5rem;">
+                <span style="font-size:0.78rem; color:var(--text-muted); width:54px;">Vol ${volPct}%</span>
+                <input type="range" min="10" max="100" value="${volPct}" style="flex:1;" onchange="updateSatelliteConfig('${escapeHtml(s.id)}', { volume: this.value / 100 })" />
+                <button class="btn-send" style="padding:0.3rem 0.6rem; font-size:0.76rem; background:${s.muted ? 'var(--danger)' : 'rgba(255,255,255,0.1)'}; color:#fff;" onclick="updateSatelliteConfig('${escapeHtml(s.id)}', { muted: ${!s.muted} })">${s.muted ? 'Muted' : 'Mute'}</button>
+              </div>
+              <div style="display:flex; gap:0.45rem; justify-content:space-between; align-items:center; margin-top:0.2rem;">
+                <input class="text-input" style="padding:0.35rem 0.55rem; font-size:0.8rem; flex:1;" value="${escapeHtml(s.room)}" onchange="updateSatelliteConfig('${escapeHtml(s.id)}', { room: this.value })" placeholder="Room name" />
+                <button class="btn-send" style="padding:0.35rem 0.6rem; font-size:0.76rem; background:rgba(239,68,68,0.2); color:#fca5a5;" onclick="deleteSatellite('${escapeHtml(s.id)}')">Remove</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      } catch (e) {
+        console.warn('fetchSatellites error:', e);
+      }
+    }
+
+    async function updateSatelliteConfig(id, patch) {
+      await apiFetch(`/api/satellites/${encodeURIComponent(id)}/config`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch),
+      });
+      fetchSatellites();
+    }
+
+    async function deleteSatellite(id) {
+      await apiFetch(`/api/satellites/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      fetchSatellites();
+    }
+
+    async function broadcastSatellite() {
+      const inp = document.getElementById('sat-broadcast-text');
+      const sel = document.getElementById('sat-broadcast-target');
+      const st = document.getElementById('sat-broadcast-status');
+      const text = (inp?.value || '').trim();
+      if (!text) return;
+      if (st) st.textContent = 'Synthesizing voice with Piper...';
+      const res = await apiFetch('/api/satellites/broadcast', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, targetId: sel?.value || 'all' }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        if (st) st.textContent = `Queued for ${(data.queuedFor || []).length} satellite(s).`;
+        if (inp) inp.value = '';
+      } else {
+        if (st) st.textContent = data.error || 'Broadcast failed.';
+      }
+    }
+
+    function quickBroadcast(msg) {
+      const inp = document.getElementById('sat-broadcast-text');
+      if (inp) inp.value = msg;
+      broadcastSatellite();
+    }
+
     // Initial polls & recurring refresh
     fetchContacts();
+    fetchSatellites();
     fetchReminders();
     fetchTVState();
     fetchIntercomStatus();
@@ -2863,6 +2996,7 @@
       }
     }, 500);
     setInterval(fetchVisionEvents, 4000);
+    setInterval(fetchSatellites, 4000);
   </script>
 </body>
 </html>
