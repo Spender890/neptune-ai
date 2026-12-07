@@ -603,19 +603,40 @@ def post_guest_scan(code, snapshot_file=""):
         return {"allowed": False, "reason": str(exc)}
 
 
-def trigger_door_unlock(target_door):
+def _send_unlock_request(target_door):
     url = f"{BACKEND_URL}/api/door/unlock"
     payload = json.dumps({"door": target_door}).encode("utf-8")
     headers = {"Content-Type": "application/json"}
     if NEPTUNE_API_KEY:
         headers["X-API-Key"] = NEPTUNE_API_KEY
     req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
+    with urllib.request.urlopen(req, timeout=5.0) as resp:
+        body = json.loads(resp.read().decode("utf-8"))
+        return bool(body.get("success", True)), body.get("speech", "Unlocked")
+
+
+def trigger_door_unlock(target_door, double_pulse=True):
+    # Ensure any in-progress outdoor chime has closed TwoWayAudio before hitting Hikvision relay
+    with chime_lock:
+        pass
     try:
-        with urllib.request.urlopen(req, timeout=5.0) as resp:
-            body = json.loads(resp.read().decode("utf-8"))
-            return bool(body.get("success", True)), body.get("speech", "Unlocked")
+        ok, msg = _send_unlock_request(target_door)
     except Exception as exc:
-        return False, str(exc)
+        ok, msg = False, str(exc)
+
+    if double_pulse:
+        def _second_pulse():
+            with chime_lock:
+                pass
+            try:
+                ok2, msg2 = _send_unlock_request(target_door)
+                print(f"[Vision] Confirmation unlock pulse for {target_door}: ok={ok2} ({msg2})")
+            except Exception as exc2:
+                print(f"[Vision] Confirmation unlock pulse failed for {target_door}: {exc2}")
+
+        threading.Timer(2.5, _second_pulse).start()
+
+    return ok, msg
 
 
 def start_voice_verification(rtsp_url, duration_sec, expected_phrase, latest_frame):
@@ -826,7 +847,8 @@ def vision_loop():
                             if cfg["outdoor_chime"]:
                                 play_outdoor_chime_async("error", rtsp_url)
                 except Exception as exc:
-                    print(f"[Vision] QR decode skipped: {exc}")
+                    if "contourArea(src_points)" not in str(exc):
+                        print(f"[Vision] QR decode skipped: {exc}")
 
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         results = hands.process(rgb)
