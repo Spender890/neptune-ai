@@ -60,6 +60,9 @@ export class SatelliteManager {
   > = new Map();
   private queues: Map<string, SatelliteAudioJob[]> = new Map();
   private pendingListen: Set<string> = new Set();
+  private liveCallTargets: Set<string> = new Set();
+  private liveChunks: Array<{ seq: number; satId: string; room: string; wav: Buffer; createdAt: number }> = [];
+  private liveChunkSeq = 0;
   private intercomClips: Map<string, { wav: Buffer; createdAt: number }> = new Map();
   private latestRoomReply: RoomIntercomReply | null = null;
 
@@ -81,7 +84,7 @@ export class SatelliteManager {
                 room: typeof item.room === 'string' && item.room.trim() ? item.room.trim() : 'Living Room',
                 volume: typeof item.volume === 'number' ? Math.max(0, Math.min(1, item.volume)) : 0.75,
                 muted: Boolean(item.muted),
-                outputMode: item.outputMode === 'satellite' ? 'satellite' : 'house_speakers',
+                outputMode: item.outputMode === 'house_speakers' ? 'house_speakers' : 'satellite',
               });
             }
           }
@@ -122,7 +125,7 @@ export class SatelliteManager {
         room: (input.room || 'Living Room').trim().slice(0, 48),
         volume: 0.75,
         muted: false,
-        outputMode: 'house_speakers',
+        outputMode: 'satellite',
       };
       this.configs.set(cleanId, cfg);
       this.saveConfigs();
@@ -295,6 +298,53 @@ export class SatelliteManager {
     if (!this.pendingListen.has(id)) return false;
     this.pendingListen.delete(id);
     return true;
+  }
+
+  // --- Live Real-Time Call Mode (Continuous Chunked Streaming) ---
+  public setLiveCall(id: string, active: boolean): boolean {
+    if (id === 'all') {
+      if (active) {
+        for (const satId of this.configs.keys()) this.liveCallTargets.add(satId);
+      } else {
+        this.liveCallTargets.clear();
+      }
+      return this.configs.size > 0 || !active;
+    }
+    if (active) {
+      if (!this.configs.has(id)) return false;
+      this.liveCallTargets.add(id);
+    } else {
+      this.liveCallTargets.delete(id);
+    }
+    return true;
+  }
+
+  public isLiveCallActive(id: string): boolean {
+    return this.liveCallTargets.has(id);
+  }
+
+  public pushLiveChunk(satId: string, room: string, wav: Buffer): number {
+    this.liveChunkSeq += 1;
+    this.liveChunks.push({
+      seq: this.liveChunkSeq,
+      satId,
+      room: room || this.configs.get(satId)?.room || 'Living Room',
+      wav,
+      createdAt: Date.now(),
+    });
+    if (this.liveChunks.length > 12) {
+      this.liveChunks.shift();
+    }
+    return this.liveChunkSeq;
+  }
+
+  public getNextLiveChunk(afterSeq: number): { seq: number; satId: string; room: string; wav: Buffer } | null {
+    const found = this.liveChunks.find((c) => c.seq > afterSeq);
+    return found || null;
+  }
+
+  public getLatestLiveSeq(): number {
+    return this.liveChunkSeq;
   }
 
   public saveIntercomClip(wav: Buffer): string {

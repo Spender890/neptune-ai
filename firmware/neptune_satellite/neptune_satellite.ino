@@ -400,6 +400,64 @@ bool sendToNeptuneBinary(size_t wavLen) {
   return allowFollowup;
 }
 
+// --------------------- Live Real-Time Room Call (Continuous 1.2s Chunks) ---------------------
+void runLiveRoomCall() {
+  pauseWakeNet();
+  playIntercomChime();
+  setStatusLed(0, 40, 20); // Bright Emerald = Live Call Active
+  Serial.println("[LIVE CALL] Streaming room mic in real time...");
+
+  const size_t chunkSamples = (MIC_SAMPLE_RATE * 12) / 10; // 1.2 seconds per chunk (~38 KB)
+  int16_t* pcmOut = (int16_t*)(wavBuffer + 44);
+  int32_t rxBuf[512];
+
+  bool keepStreaming = true;
+  while (keepStreaming && WiFi.status() == WL_CONNECTED) {
+    if (bootBtnPressed || digitalRead(BOOT_BTN) == LOW) {
+      bootBtnPressed = false;
+      Serial.println("[LIVE CALL] Ended locally via BOOT button.");
+      break;
+    }
+
+    size_t captured = 0;
+    while (captured < chunkSamples) {
+      size_t bytesRead = i2sMic.readBytes((char*)rxBuf, sizeof(rxBuf));
+      size_t n = bytesRead / sizeof(int32_t);
+      for (size_t i = 0; i < n && captured < chunkSamples; i++) {
+        pcmOut[captured++] = (int16_t)constrain(rxBuf[i] >> 14, -32768, 32767);
+      }
+    }
+
+    uint32_t pcmBytes = captured * sizeof(int16_t);
+    writeWavHeader(wavBuffer, pcmBytes, MIC_SAMPLE_RATE);
+
+    WiFiClientSecure client;
+    client.setInsecure();
+    HTTPClient http;
+    http.useHTTP10(true);
+    http.setTimeout(6000);
+    String url = String(NEPTUNE_HOST) + "/api/satellites/intercom/live-chunk";
+    if (http.begin(client, url)) {
+      const char* hdrs[] = { "X-Live-Call" };
+      http.collectHeaders(hdrs, 1);
+      http.addHeader("Content-Type", "audio/wav");
+      http.addHeader("X-Satellite-Id", satelliteId);
+      http.addHeader("X-Satellite-Room", SATELLITE_ROOM);
+      if (strlen(NEPTUNE_API_KEY) > 0) http.addHeader("X-API-Key", NEPTUNE_API_KEY);
+      int code = http.POST(wavBuffer, 44 + pcmBytes);
+      keepStreaming = (code == 204 && http.header("X-Live-Call") == "1");
+      http.end();
+    } else {
+      keepStreaming = false;
+    }
+  }
+
+  playDoneChime();
+  setStatusLed(0, 28, 0);
+  Serial.println("[LIVE CALL] Ended.");
+  resumeWakeNet();
+}
+
 // --------------------- Two-Way Room Intercom Upload (Room -> Phone/Cockpit) ---------------------
 void sendRoomIntercomReply() {
   pauseWakeNet();
@@ -495,7 +553,9 @@ void pollNeptuneHub() {
     http.end();
   }
 
-  if (action == "listen") {
+  if (action == "live_call") {
+    runLiveRoomCall();
+  } else if (action == "listen") {
     sendRoomIntercomReply();
   }
 }

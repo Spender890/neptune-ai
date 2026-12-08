@@ -651,6 +651,11 @@ export function registerRoutes(fastify: FastifyInstance, engine: NeptuneEngine):
       reply.header('X-Satellite-Muted', sat.muted ? '1' : '0');
       reply.header('X-Satellite-Room', sat.room.replace(/[^\x20-\x7E]/g, ' ').slice(0, 48));
 
+      if (engine.satellites.isLiveCallActive(satId)) {
+        reply.header('X-Satellite-Action', 'live_call');
+        return reply.status(204).send();
+      }
+
       if (engine.satellites.consumeListen(satId)) {
         reply.header('X-Satellite-Action', 'listen');
         return reply.status(204).send();
@@ -806,6 +811,55 @@ export function registerRoutes(fastify: FastifyInstance, engine: NeptuneEngine):
       reply.header('Content-Type', 'audio/wav');
       reply.header('Content-Length', String(wav.length));
       return reply.status(200).send(wav);
+    }
+  );
+
+  // Live Real-Time Call Mode (Continuous Chunked Streaming: Room -> Phone/Cockpit)
+  fastify.post(
+    '/api/satellites/:id/live-call',
+    async (
+      request: FastifyRequest<{ Params: { id: string }; Body: { active?: boolean } }>,
+      reply: FastifyReply
+    ) => {
+      const active = Boolean(request.body?.active);
+      const ok = engine.satellites.setLiveCall(request.params.id, active);
+      if (!ok && active) return reply.status(404).send({ error: 'Satellite not found.' });
+      return reply.status(200).send({
+        success: true,
+        active,
+        latestSeq: engine.satellites.getLatestLiveSeq(),
+      });
+    }
+  );
+
+  fastify.post(
+    '/api/satellites/intercom/live-chunk',
+    async (request: FastifyRequest<{ Querystring: { id?: string; room?: string } }>, reply: FastifyReply) => {
+      const satId = String(request.headers['x-satellite-id'] || request.query?.id || 'esp32-satellite');
+      const satRoom = String(request.headers['x-satellite-room'] || request.query?.room || 'Living Room');
+      const wavBuf = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
+      if (wavBuf.length > 44) {
+        engine.satellites.pushLiveChunk(satId, satRoom, wavBuf);
+      }
+      const keepGoing = engine.satellites.isLiveCallActive(satId);
+      reply.header('X-Live-Call', keepGoing ? '1' : '0');
+      return reply.status(204).send();
+    }
+  );
+
+  fastify.get(
+    '/api/satellites/intercom/live-chunk',
+    async (request: FastifyRequest<{ Querystring: { after?: string } }>, reply: FastifyReply) => {
+      const afterSeq = parseInt(String(request.query?.after || '0'), 10) || 0;
+      const chunk = engine.satellites.getNextLiveChunk(afterSeq);
+      if (!chunk) {
+        return reply.status(204).send();
+      }
+      reply.header('Content-Type', 'audio/wav');
+      reply.header('Content-Length', String(chunk.wav.length));
+      reply.header('X-Chunk-Seq', String(chunk.seq));
+      reply.header('X-Chunk-Room', chunk.room.replace(/[^\x20-\x7E]/g, ' ').slice(0, 48));
+      return reply.status(200).send(chunk.wav);
     }
   );
 

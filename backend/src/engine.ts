@@ -1035,8 +1035,14 @@ export class NeptuneEngine {
       };
     }
 
+    // Check if user explicitly asked to play/reply on house/home speakers
+    const wantsHouseSpeakers = /\b(?:on|through|via|to)\s+(?:the\s+)?(?:house|home)\s+speakers?\b/i.test(transcript);
+    const cleanCommandText = wantsHouseSpeakers
+      ? transcript.replace(/\b(?:on|through|via|to)\s+(?:the\s+)?(?:house|home)\s+speakers?\b/gi, '').replace(/\s+/g, ' ').trim() || transcript
+      : transcript;
+
     const cmdRes = await this.handleCommand({
-      text: transcript,
+      text: cleanCommandText,
       caller_id: satId,
       caller_name: meta.room || satId,
     });
@@ -1073,8 +1079,9 @@ export class NeptuneEngine {
       console.error('Satellite Piper TTS error:', err);
     }
 
-    // Primary output: House Speakers (Ethernet/VLC) — ESP32 speaker is fallback only
-    if (wavOut && satState.outputMode === 'house_speakers') {
+    // Route to House Speakers if explicitly requested OR satellite is configured for house_speakers;
+    // otherwise normal commands reply on the ESP32 satellite speaker.
+    if (wavOut && (wantsHouseSpeakers || satState.outputMode === 'house_speakers')) {
       const clipId = this.satellites.saveIntercomClip(wavOut);
       const host = String(meta.host || process.env.NEPTUNE_LAN_HOST || '192.168.1.16').split(':')[0];
       const clipUrl = `http://${host}/api/satellites/intercom/clip/${clipId}.wav`;

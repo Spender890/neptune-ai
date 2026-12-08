@@ -1273,10 +1273,10 @@
           <option value="house_speakers">Output: House Speakers (VLC)</option>
         </select>
         <button id="intercom-talk-btn" class="btn-send" style="background:#2563eb; color:#fff; padding:0.65rem 1.1rem;" onclick="toggleIntercomTalk()">&#127908; Talk to Room</button>
-        <button class="btn-send" style="background:#059669; color:#fff; padding:0.65rem 1.1rem;" onclick="triggerRoomListen()">&#128066; Listen to Room Mic</button>
+        <button id="intercom-live-btn" class="btn-send" style="background:#059669; color:#fff; padding:0.65rem 1.1rem;" onclick="toggleLiveRoomCall()">&#128222; Start Live Call</button>
       </div>
       <div id="intercom-status-msg" style="font-size:0.83rem; color:var(--text-muted); margin-bottom:0.5rem;">
-        Click <strong>Talk to Room</strong> to speak through the satellite or house speakers, or <strong>Listen to Room Mic</strong> to hear people in the room on your phone.
+        Click <strong>Start Live Call</strong> to hear the room continuously in real time, and click <strong>Talk to Room</strong> to speak back through the satellite or house speakers.
       </div>
       <div id="intercom-reply-bar" style="display:none; align-items:center; justify-content:space-between; gap:0.5rem; background:rgba(5,150,105,0.16); border:1px solid #059669; border-radius:10px; padding:0.55rem 0.8rem; font-size:0.84rem;">
         <span id="intercom-reply-label">&#128266; Incoming voice from Living Room</span>
@@ -2950,6 +2950,83 @@
       }
     }
 
+    let liveCallActive = false;
+    let liveCallSeq = 0;
+    let liveAudioCtx = null;
+    let liveNextPlayTime = 0;
+
+    async function toggleLiveRoomCall() {
+      const targetId = document.getElementById('sat-broadcast-target')?.value || 'all';
+      const btn = document.getElementById('intercom-live-btn');
+      const st = document.getElementById('intercom-status-msg');
+      const badge = document.getElementById('intercom-live-state');
+
+      if (liveCallActive) {
+        liveCallActive = false;
+        if (btn) { btn.textContent = '📞 Start Live Call'; btn.style.background = '#059669'; }
+        if (badge) badge.textContent = 'Ready';
+        if (st) st.textContent = 'Live call ended.';
+        await apiFetch(`/api/satellites/${encodeURIComponent(targetId)}/live-call`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ active: false }),
+        });
+        return;
+      }
+
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!liveAudioCtx) liveAudioCtx = new AudioCtx();
+        if (liveAudioCtx.state === 'suspended') await liveAudioCtx.resume();
+        liveNextPlayTime = liveAudioCtx.currentTime;
+      } catch {}
+
+      const res = await apiFetch(`/api/satellites/${encodeURIComponent(targetId)}/live-call`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ active: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (st) st.textContent = data.error || 'No online satellite found.';
+        return;
+      }
+
+      liveCallActive = true;
+      liveCallSeq = Number(data.latestSeq || 0);
+      if (btn) { btn.textContent = '🔴 End Live Call'; btn.style.background = '#dc2626'; }
+      if (badge) badge.textContent = 'LIVE CALL';
+      if (st) st.textContent = 'Live call active — streaming room microphone in real time...';
+      void runLiveCallLoop();
+    }
+
+    async function runLiveCallLoop() {
+      while (liveCallActive) {
+        try {
+          const res = await apiFetch(`/api/satellites/intercom/live-chunk?after=${liveCallSeq}`);
+          if (res.status === 200) {
+            const seq = parseInt(res.headers.get('X-Chunk-Seq') || '0', 10);
+            if (seq > liveCallSeq) liveCallSeq = seq;
+            const buf = await res.arrayBuffer();
+            if (liveAudioCtx && buf.byteLength > 44) {
+              const decoded = await liveAudioCtx.decodeAudioData(buf.slice(0));
+              const src = liveAudioCtx.createBufferSource();
+              src.buffer = decoded;
+              src.connect(liveAudioCtx.destination);
+              const now = liveAudioCtx.currentTime;
+              const startAt = Math.max(now + 0.02, liveNextPlayTime);
+              src.start(startAt);
+              liveNextPlayTime = startAt + decoded.duration;
+            }
+          } else {
+            await new Promise((r) => setTimeout(r, 220));
+          }
+        } catch {
+          await new Promise((r) => setTimeout(r, 400));
+        }
+      }
+    }
+
     async function triggerRoomListen() {
       const targetId = document.getElementById('sat-broadcast-target')?.value || 'all';
       const st = document.getElementById('intercom-status-msg');
@@ -3049,8 +3126,8 @@
               <div style="display:flex; gap:0.45rem; justify-content:space-between; align-items:center; margin-top:0.2rem; flex-wrap:wrap;">
                 <input class="text-input" style="padding:0.35rem 0.55rem; font-size:0.8rem; flex:1; min-width:110px;" value="${escapeHtml(s.room)}" onchange="updateSatelliteConfig('${escapeHtml(s.id)}', { room: this.value })" placeholder="Room name" />
                 <select class="select-input" style="padding:0.35rem 0.5rem; font-size:0.78rem;" onchange="updateSatelliteConfig('${escapeHtml(s.id)}', { outputMode: this.value })">
-                  <option value="house_speakers" ${s.outputMode !== 'satellite' ? 'selected' : ''}>Reply: House Speakers</option>
-                  <option value="satellite" ${s.outputMode === 'satellite' ? 'selected' : ''}>Reply: Satellite (Fallback)</option>
+                  <option value="satellite" ${s.outputMode !== 'house_speakers' ? 'selected' : ''}>Reply: Satellite Speaker</option>
+                  <option value="house_speakers" ${s.outputMode === 'house_speakers' ? 'selected' : ''}>Reply: House Speakers</option>
                 </select>
                 <button class="btn-send" style="padding:0.35rem 0.6rem; font-size:0.76rem; background:rgba(239,68,68,0.2); color:#fca5a5;" onclick="deleteSatellite('${escapeHtml(s.id)}')">Remove</button>
               </div>
