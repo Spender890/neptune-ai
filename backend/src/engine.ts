@@ -1044,7 +1044,7 @@ export class NeptuneEngine {
     const cmdRes = await this.handleCommand({
       text: cleanCommandText,
       caller_id: satId,
-      caller_name: meta.room || satId,
+      caller_name: satState.room || meta.room || satId,
     });
 
     const bodyObj = cmdRes.body as Record<string, unknown>;
@@ -1096,7 +1096,7 @@ export class NeptuneEngine {
           transcript,
           reply: replySpeech,
           latencyMs: Date.now() - start,
-          followup: true,
+          followup: satState.followup,
           playedOn: 'house_speakers',
         };
       }
@@ -1108,7 +1108,7 @@ export class NeptuneEngine {
       transcript,
       reply: replySpeech,
       latencyMs: Date.now() - start,
-      followup: true,
+      followup: satState.followup,
       playedOn: wavOut ? 'satellite' : 'none',
     };
   }

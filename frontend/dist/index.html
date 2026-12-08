@@ -1449,6 +1449,7 @@
       const heading = document.getElementById('active-page-heading');
       if (heading) heading.textContent = PAGE_TITLES[valid];
       toggleSidebar(false);
+      if (typeof refreshActiveCockpitTab === 'function') refreshActiveCockpitTab(valid);
     }
 
     function applyCockpitTheme(theme) {
@@ -3001,9 +3002,11 @@
     }
 
     async function runLiveCallLoop() {
+      let firstChunk = true;
       while (liveCallActive) {
         try {
-          const res = await apiFetch(`/api/satellites/intercom/live-chunk?after=${liveCallSeq}`);
+          const res = await apiFetch(`/api/satellites/intercom/live-chunk?after=${liveCallSeq}&wait=2500`);
+          if (!liveCallActive) break;
           if (res.status === 200) {
             const seq = parseInt(res.headers.get('X-Chunk-Seq') || '0', 10);
             if (seq > liveCallSeq) liveCallSeq = seq;
@@ -3014,18 +3017,34 @@
               src.buffer = decoded;
               src.connect(liveAudioCtx.destination);
               const now = liveAudioCtx.currentTime;
-              const startAt = Math.max(now + 0.02, liveNextPlayTime);
-              src.start(startAt);
-              liveNextPlayTime = startAt + decoded.duration;
+              // 180ms jitter buffer on first chunk (or after underrun) prevents Wi-Fi micro-stutters
+              if (firstChunk || liveNextPlayTime < now) {
+                liveNextPlayTime = now + 0.18;
+                firstChunk = false;
+              }
+              src.start(liveNextPlayTime);
+              liveNextPlayTime += decoded.duration;
             }
-          } else {
-            await new Promise((r) => setTimeout(r, 220));
           }
         } catch {
-          await new Promise((r) => setTimeout(r, 400));
+          await new Promise((r) => setTimeout(r, 350));
         }
       }
     }
+
+    window.addEventListener('beforeunload', () => {
+      if (liveCallActive) {
+        const targetId = document.getElementById('sat-broadcast-target')?.value || 'all';
+        try {
+          fetch(`/api/satellites/${encodeURIComponent(targetId)}/live-call`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ active: false }),
+            keepalive: true,
+          });
+        } catch {}
+      }
+    });
 
     async function triggerRoomListen() {
       const targetId = document.getElementById('sat-broadcast-target')?.value || 'all';
@@ -3105,29 +3124,48 @@
         listEl.innerHTML = sats.map(s => {
           const dotColor = s.online ? 'var(--success)' : 'var(--danger)';
           const volPct = Math.round((typeof s.volume === 'number' ? s.volume : 0.75) * 100);
+          const wakeMode = s.wakeMode || 'button';
+          const ledPin = s.ledPin !== undefined ? Number(s.ledPin) : 48;
+          const followupOn = s.followup !== false;
           return `
-            <div style="background:rgba(0,0,0,0.3); border:1px solid var(--card-border); border-radius:12px; padding:1rem; display:flex; flex-direction:column; gap:0.6rem;">
-              <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div style="background:rgba(0,0,0,0.3); border:1px solid var(--card-border); border-radius:12px; padding:1rem; display:flex; flex-direction:column; gap:0.65rem;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.4rem;">
                 <div style="font-weight:700; font-size:0.98rem;">
                   <span style="display:inline-block; width:9px; height:9px; border-radius:50%; background:${dotColor}; margin-right:6px;"></span>
-                  ${escapeHtml(s.room)} <span style="color:var(--text-muted); font-weight:400; font-size:0.8rem;">(${escapeHtml(s.id)})</span>
+                  ${escapeHtml(s.room)} <span style="color:var(--text-muted); font-weight:400; font-size:0.78rem;">(${escapeHtml(s.id)})</span>
                 </div>
-                <span style="font-family:monospace; font-size:0.76rem; color:var(--accent);">${escapeHtml(s.ip)} &bull; ${escapeHtml(String(s.rssi || 0))} dBm</span>
+                <span style="font-family:monospace; font-size:0.75rem; color:var(--accent);">${escapeHtml(s.ip)} &bull; ${escapeHtml(String(s.rssi || 0))} dBm &bull; FW ${escapeHtml(s.firmware || '1.0')}${s.noiseFloor ? ` &bull; NF ${escapeHtml(String(s.noiseFloor))}` : ''}</span>
               </div>
               <div style="font-size:0.8rem; color:var(--text-muted);">
                 ${s.lastTranscript ? `<div>Last heard: <strong style="color:var(--text);">"${escapeHtml(s.lastTranscript)}"</strong></div>` : '<div>Ready for voice commands</div>'}
                 ${s.lastReply ? `<div style="margin-top:2px;">Replied: ${escapeHtml(s.lastReply)}</div>` : ''}
+              </div>
+              <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
+                <button class="btn-send" style="padding:0.32rem 0.65rem; font-size:0.77rem; background:#2563eb; color:#fff;" onclick="triggerSatelliteAction('${escapeHtml(s.id)}', 'wake_ai')">&#127897; Wake AI Mic</button>
+                <button class="btn-send" style="padding:0.32rem 0.65rem; font-size:0.77rem; background:#059669; color:#fff;" onclick="triggerSatelliteAction('${escapeHtml(s.id)}', 'listen')">&#128066; Record Room Note</button>
+                <button class="btn-send" style="padding:0.32rem 0.65rem; font-size:0.77rem; background:rgba(255,255,255,0.1); color:var(--text);" onclick="triggerSatelliteAction('${escapeHtml(s.id)}', 'chime')">&#128276; Ping Chime</button>
+                <button class="btn-send" style="padding:0.32rem 0.65rem; font-size:0.77rem; background:${followupOn ? 'rgba(37,99,235,0.22)' : 'rgba(255,255,255,0.08)'}; color:var(--text);" onclick="updateSatelliteConfig('${escapeHtml(s.id)}', { followup: ${!followupOn} })">Follow-up: ${followupOn ? 'ON' : 'OFF'}</button>
               </div>
               <div style="display:flex; align-items:center; gap:0.5rem;">
                 <span style="font-size:0.78rem; color:var(--text-muted); width:54px;">Vol ${volPct}%</span>
                 <input type="range" min="10" max="100" value="${volPct}" style="flex:1;" onchange="updateSatelliteConfig('${escapeHtml(s.id)}', { volume: this.value / 100 })" />
                 <button class="btn-send" style="padding:0.3rem 0.6rem; font-size:0.76rem; background:${s.muted ? 'var(--danger)' : 'rgba(255,255,255,0.1)'}; color:#fff;" onclick="updateSatelliteConfig('${escapeHtml(s.id)}', { muted: ${!s.muted} })">${s.muted ? 'Muted' : 'Mute'}</button>
               </div>
-              <div style="display:flex; gap:0.45rem; justify-content:space-between; align-items:center; margin-top:0.2rem; flex-wrap:wrap;">
+              <div style="display:flex; gap:0.45rem; justify-content:space-between; align-items:center; margin-top:0.1rem; flex-wrap:wrap;">
                 <input class="text-input" style="padding:0.35rem 0.55rem; font-size:0.8rem; flex:1; min-width:110px;" value="${escapeHtml(s.room)}" onchange="updateSatelliteConfig('${escapeHtml(s.id)}', { room: this.value })" placeholder="Room name" />
-                <select class="select-input" style="padding:0.35rem 0.5rem; font-size:0.78rem;" onchange="updateSatelliteConfig('${escapeHtml(s.id)}', { outputMode: this.value })">
+                <select class="select-input" style="padding:0.35rem 0.5rem; font-size:0.77rem;" onchange="updateSatelliteConfig('${escapeHtml(s.id)}', { wakeMode: this.value })">
+                  <option value="button" ${wakeMode === 'button' ? 'selected' : ''}>Wake: Button Only</option>
+                  <option value="clap" ${wakeMode === 'clap' ? 'selected' : ''}>Wake: Double-Clap</option>
+                  <option value="vad" ${wakeMode === 'vad' ? 'selected' : ''}>Wake: Hands-Free Voice</option>
+                </select>
+                <select class="select-input" style="padding:0.35rem 0.5rem; font-size:0.77rem;" onchange="updateSatelliteConfig('${escapeHtml(s.id)}', { outputMode: this.value })">
                   <option value="satellite" ${s.outputMode !== 'house_speakers' ? 'selected' : ''}>Reply: Satellite Speaker</option>
                   <option value="house_speakers" ${s.outputMode === 'house_speakers' ? 'selected' : ''}>Reply: House Speakers</option>
+                </select>
+                <select class="select-input" style="padding:0.35rem 0.5rem; font-size:0.77rem;" onchange="updateSatelliteConfig('${escapeHtml(s.id)}', { ledPin: Number(this.value) })">
+                  <option value="48" ${ledPin === 48 ? 'selected' : ''}>LED: GPIO 48</option>
+                  <option value="38" ${ledPin === 38 ? 'selected' : ''}>LED: GPIO 38</option>
+                  <option value="0" ${ledPin === 0 ? 'selected' : ''}>LED: Off (Night)</option>
                 </select>
                 <button class="btn-send" style="padding:0.35rem 0.6rem; font-size:0.76rem; background:rgba(239,68,68,0.2); color:#fca5a5;" onclick="deleteSatellite('${escapeHtml(s.id)}')">Remove</button>
               </div>
@@ -3136,6 +3174,20 @@
         }).join('');
       } catch (e) {
         console.warn('fetchSatellites error:', e);
+      }
+    }
+
+    async function triggerSatelliteAction(id, action) {
+      const st = document.getElementById('sat-broadcast-status');
+      const res = await apiFetch(`/api/satellites/${encodeURIComponent(id)}/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      if (st) {
+        st.textContent = res.ok
+          ? (action === 'wake_ai' ? 'Triggered AI listening on satellite!' : action === 'listen' ? 'Recording room voice note...' : 'Sent ping chime!')
+          : 'Failed to reach satellite.';
       }
     }
 
@@ -3180,7 +3232,23 @@
       broadcastSatellite();
     }
 
-    // Initial polls & recurring refresh
+    // Smart Page-Aware & Visibility-Aware Polling (eliminates 8x background HTTP storm)
+    function getActiveCockpitPage() {
+      return document.getElementById('cockpit-dashboard')?.getAttribute('data-active-page') || 'command';
+    }
+
+    function refreshActiveCockpitTab(page) {
+      if (document.hidden) return;
+      const p = page || getActiveCockpitPage();
+      if (p === 'satellites') { fetchSatellites(); pollRoomIntercomReply(); }
+      else if (p === 'doors') { fetchIntercomStatus(); }
+      else if (p === 'access') { fetchVisionStatus(false); fetchVisionEvents(); fetchGuestPasses(); }
+      else if (p === 'tv') { fetchTVState(); }
+      else if (p === 'adhan') { fetchAdhanStatus(false); }
+      else if (p === 'agenda' || p === 'command') { fetchReminders(); fetchContacts(); }
+    }
+
+    // Initial load
     fetchContacts();
     fetchSatellites();
     fetchReminders();
@@ -3190,21 +3258,47 @@
     fetchVisionStatus(true);
     fetchVisionEvents();
     fetchGuestPasses();
-    setInterval(fetchReminders, 3000);
-    setInterval(fetchTVState, 4000);
-    setInterval(fetchIntercomStatus, 3000);
-    setInterval(() => fetchAdhanStatus(false), 30000);
-    setInterval(() => fetchVisionStatus(false), 2000);
+    pollRoomIntercomReply();
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) refreshActiveCockpitTab();
+    });
+
+    // Active tab fast refresh (every 3.5s, paused when browser tab is hidden)
     setInterval(() => {
+      if (document.hidden) return;
+      const p = getActiveCockpitPage();
+      if (p === 'satellites') {
+        fetchSatellites();
+        pollRoomIntercomReply();
+      } else if (p === 'doors') {
+        fetchIntercomStatus();
+      } else if (p === 'access') {
+        fetchVisionStatus(false);
+        fetchVisionEvents();
+      } else if (p === 'tv') {
+        fetchTVState();
+      } else if (p === 'agenda' || p === 'command') {
+        fetchReminders();
+      }
+    }, 3500);
+
+    // High-speed 500ms refresh ONLY when Smart Access page is actively collecting PIN or live preview is open
+    setInterval(() => {
+      if (document.hidden || getActiveCockpitPage() !== 'access') return;
       const previewOpen = document.getElementById('vision-preview-wrap')?.style.display !== 'none';
       if (lastVisionStatus === 'COLLECTING' || previewOpen) {
         fetchVisionStatus(false);
       }
     }, 500);
-    setInterval(fetchVisionEvents, 4000);
-    setInterval(fetchSatellites, 4000);
-    setInterval(pollRoomIntercomReply, 2500);
-    pollRoomIntercomReply();
+
+    // Low-rate background keep-fresh (every 20s) for doorbell banner & prayer countdown
+    setInterval(() => {
+      if (document.hidden) return;
+      fetchIntercomStatus();
+      fetchAdhanStatus(false);
+      if (getActiveCockpitPage() !== 'satellites') pollRoomIntercomReply();
+    }, 20000);
   </script>
 </body>
 </html>

@@ -625,19 +625,29 @@ export function registerRoutes(fastify: FastifyInstance, engine: NeptuneEngine):
     }
   );
 
-  // Satellite Hub: Heartbeat + Push Audio Poll (returns 204 when idle, 200 audio/wav when queued)
+  // Satellite Hub: Heartbeat + Instant Long-Poll Push Queue
   fastify.get(
     '/api/satellites/poll',
     async (
       request: FastifyRequest<{
-        Querystring: { id?: string; name?: string; room?: string; rssi?: string; fw?: string; uptime?: string };
+        Querystring: {
+          id?: string;
+          name?: string;
+          room?: string;
+          rssi?: string;
+          fw?: string;
+          uptime?: string;
+          nf?: string;
+          muted?: string;
+          wait?: string;
+        };
       }>,
       reply: FastifyReply
     ) => {
       const q = request.query || {};
       const satId = String(q.id || request.headers['x-satellite-id'] || 'esp32-satellite');
       const clientIp = String(request.headers['x-forwarded-for'] || request.ip || 'unknown').split(',')[0].trim();
-      const sat = engine.satellites.heartbeat({
+      engine.satellites.heartbeat({
         id: satId,
         name: q.name,
         room: q.room,
@@ -645,19 +655,32 @@ export function registerRoutes(fastify: FastifyInstance, engine: NeptuneEngine):
         rssi: q.rssi !== undefined ? Number(q.rssi) : undefined,
         firmware: q.fw,
         uptimeSec: q.uptime !== undefined ? Number(q.uptime) : undefined,
+        noiseFloor: q.nf !== undefined ? Number(q.nf) : undefined,
+        muted: q.muted === '1' ? true : q.muted === '0' ? false : undefined,
       });
+
+      const waitMs = Math.max(0, Math.min(12000, parseInt(String(q.wait || '0'), 10) || 0));
+      if (waitMs > 0) {
+        await engine.satellites.waitForSatelliteWork(satId, waitMs);
+      }
+
+      const sat = engine.satellites.getSatellite(satId) || engine.satellites.heartbeat({ id: satId, ip: clientIp });
 
       reply.header('X-Satellite-Volume', sat.volume.toFixed(2));
       reply.header('X-Satellite-Muted', sat.muted ? '1' : '0');
       reply.header('X-Satellite-Room', sat.room.replace(/[^\x20-\x7E]/g, ' ').slice(0, 48));
+      reply.header('X-Satellite-Wake', sat.wakeMode);
+      reply.header('X-Satellite-Followup', sat.followup ? '1' : '0');
+      reply.header('X-Satellite-Led', String(sat.ledPin));
 
       if (engine.satellites.isLiveCallActive(satId)) {
         reply.header('X-Satellite-Action', 'live_call');
         return reply.status(204).send();
       }
 
-      if (engine.satellites.consumeListen(satId)) {
-        reply.header('X-Satellite-Action', 'listen');
+      const pendingAction = engine.satellites.consumeAction(satId);
+      if (pendingAction) {
+        reply.header('X-Satellite-Action', pendingAction);
         return reply.status(204).send();
       }
 
@@ -683,7 +706,16 @@ export function registerRoutes(fastify: FastifyInstance, engine: NeptuneEngine):
     async (
       request: FastifyRequest<{
         Params: { id: string };
-        Body: { name?: string; room?: string; volume?: number; muted?: boolean; outputMode?: 'house_speakers' | 'satellite' };
+        Body: {
+          name?: string;
+          room?: string;
+          volume?: number;
+          muted?: boolean;
+          outputMode?: 'house_speakers' | 'satellite';
+          wakeMode?: 'button' | 'clap' | 'vad';
+          followup?: boolean;
+          ledPin?: 48 | 38 | 0;
+        };
       }>,
       reply: FastifyReply
     ) => {
@@ -692,6 +724,25 @@ export function registerRoutes(fastify: FastifyInstance, engine: NeptuneEngine):
         return reply.status(404).send({ error: 'Satellite not found.' });
       }
       return reply.status(200).send({ satellite: updated });
+    }
+  );
+
+  fastify.post(
+    '/api/satellites/:id/action',
+    async (
+      request: FastifyRequest<{
+        Params: { id: string };
+        Body: { action?: 'wake_ai' | 'chime' | 'listen' };
+      }>,
+      reply: FastifyReply
+    ) => {
+      const act = request.body?.action || 'chime';
+      if (act !== 'wake_ai' && act !== 'chime' && act !== 'listen') {
+        return reply.status(400).send({ error: 'Invalid action.' });
+      }
+      const ok = engine.satellites.requestAction(request.params.id, act);
+      if (!ok) return reply.status(404).send({ error: 'Satellite not found.' });
+      return reply.status(200).send({ success: true, action: act });
     }
   );
 
@@ -843,14 +894,27 @@ export function registerRoutes(fastify: FastifyInstance, engine: NeptuneEngine):
       }
       const keepGoing = engine.satellites.isLiveCallActive(satId);
       reply.header('X-Live-Call', keepGoing ? '1' : '0');
+
+      // Duplex Talk-Back: if user sent voice to this satellite during the live call, deliver it inline!
+      const talkback = keepGoing ? engine.satellites.popNextJob(satId) : null;
+      if (talkback && talkback.wav.length > 44) {
+        reply.header('Content-Type', 'audio/wav');
+        reply.header('Content-Length', String(talkback.wav.length));
+        return reply.status(200).send(talkback.wav);
+      }
       return reply.status(204).send();
     }
   );
 
   fastify.get(
     '/api/satellites/intercom/live-chunk',
-    async (request: FastifyRequest<{ Querystring: { after?: string } }>, reply: FastifyReply) => {
+    async (request: FastifyRequest<{ Querystring: { after?: string; wait?: string } }>, reply: FastifyReply) => {
       const afterSeq = parseInt(String(request.query?.after || '0'), 10) || 0;
+      const waitMs = Math.max(0, Math.min(3000, parseInt(String(request.query?.wait || '0'), 10) || 0));
+      engine.satellites.touchLiveCallViewers();
+      if (waitMs > 0) {
+        await engine.satellites.waitForLiveChunk(afterSeq, waitMs);
+      }
       const chunk = engine.satellites.getNextLiveChunk(afterSeq);
       if (!chunk) {
         return reply.status(204).send();
