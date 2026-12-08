@@ -7,6 +7,7 @@ export interface SatelliteConfig {
   room: string;
   volume: number; // 0.0 - 1.0
   muted: boolean;
+  outputMode: 'house_speakers' | 'satellite';
 }
 
 export interface SatelliteState extends SatelliteConfig {
@@ -80,6 +81,7 @@ export class SatelliteManager {
                 room: typeof item.room === 'string' && item.room.trim() ? item.room.trim() : 'Living Room',
                 volume: typeof item.volume === 'number' ? Math.max(0, Math.min(1, item.volume)) : 0.75,
                 muted: Boolean(item.muted),
+                outputMode: item.outputMode === 'satellite' ? 'satellite' : 'house_speakers',
               });
             }
           }
@@ -120,6 +122,7 @@ export class SatelliteManager {
         room: (input.room || 'Living Room').trim().slice(0, 48),
         volume: 0.75,
         muted: false,
+        outputMode: 'house_speakers',
       };
       this.configs.set(cleanId, cfg);
       this.saveConfigs();
@@ -151,7 +154,7 @@ export class SatelliteManager {
 
   public updateConfig(
     id: string,
-    patch: Partial<Pick<SatelliteConfig, 'name' | 'room' | 'volume' | 'muted'>>
+    patch: Partial<Pick<SatelliteConfig, 'name' | 'room' | 'volume' | 'muted' | 'outputMode'>>
   ): SatelliteState | null {
     const cfg = this.configs.get(id);
     if (!cfg) return null;
@@ -166,6 +169,9 @@ export class SatelliteManager {
     }
     if (typeof patch.muted === 'boolean') {
       cfg.muted = patch.muted;
+    }
+    if (patch.outputMode === 'house_speakers' || patch.outputMode === 'satellite') {
+      cfg.outputMode = patch.outputMode;
     }
     this.saveConfigs();
     return this.getSatellite(id);

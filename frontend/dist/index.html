@@ -3046,8 +3046,12 @@
                 <input type="range" min="10" max="100" value="${volPct}" style="flex:1;" onchange="updateSatelliteConfig('${escapeHtml(s.id)}', { volume: this.value / 100 })" />
                 <button class="btn-send" style="padding:0.3rem 0.6rem; font-size:0.76rem; background:${s.muted ? 'var(--danger)' : 'rgba(255,255,255,0.1)'}; color:#fff;" onclick="updateSatelliteConfig('${escapeHtml(s.id)}', { muted: ${!s.muted} })">${s.muted ? 'Muted' : 'Mute'}</button>
               </div>
-              <div style="display:flex; gap:0.45rem; justify-content:space-between; align-items:center; margin-top:0.2rem;">
-                <input class="text-input" style="padding:0.35rem 0.55rem; font-size:0.8rem; flex:1;" value="${escapeHtml(s.room)}" onchange="updateSatelliteConfig('${escapeHtml(s.id)}', { room: this.value })" placeholder="Room name" />
+              <div style="display:flex; gap:0.45rem; justify-content:space-between; align-items:center; margin-top:0.2rem; flex-wrap:wrap;">
+                <input class="text-input" style="padding:0.35rem 0.55rem; font-size:0.8rem; flex:1; min-width:110px;" value="${escapeHtml(s.room)}" onchange="updateSatelliteConfig('${escapeHtml(s.id)}', { room: this.value })" placeholder="Room name" />
+                <select class="select-input" style="padding:0.35rem 0.5rem; font-size:0.78rem;" onchange="updateSatelliteConfig('${escapeHtml(s.id)}', { outputMode: this.value })">
+                  <option value="house_speakers" ${s.outputMode !== 'satellite' ? 'selected' : ''}>Reply: House Speakers</option>
+                  <option value="satellite" ${s.outputMode === 'satellite' ? 'selected' : ''}>Reply: Satellite (Fallback)</option>
+                </select>
                 <button class="btn-send" style="padding:0.35rem 0.6rem; font-size:0.76rem; background:rgba(239,68,68,0.2); color:#fca5a5;" onclick="deleteSatellite('${escapeHtml(s.id)}')">Remove</button>
               </div>
             </div>

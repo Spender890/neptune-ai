@@ -34,11 +34,12 @@
 #include <ESP_I2S.h>
 #include <math.h>
 
-// Set to true to enable built-in ESP32-S3 WakeNet ("Hi ESP") hands-free wake word
-#define ENABLE_WAKENET true
+// Set to true ONLY if you have srmodels.bin in your sketch folder + an ESP-SR partition scheme
+#define ENABLE_WAKENET false
 
 #if ENABLE_WAKENET
 #include <ESP_SR.h>
+#include <esp_partition.h>
 #endif
 
 // ===================== USER CONFIGURATION =====================
@@ -109,13 +110,9 @@ void onSrEvent(sr_event_t event, int command_id, int phrase_id) {
 }
 #endif
 
-// --------------------- Status RGB LED ---------------------
+// --------------------- Status RGB LED (GPIO 48 WS2812 on ESP32-S3 N16R8) ---------------------
 void setStatusLed(uint8_t r, uint8_t g, uint8_t b) {
-#ifdef RGB_BUILTIN
-  rgbLedWrite(RGB_PIN, r, g, b);
-#else
-  (void)r; (void)g; (void)b;
-#endif
+  neopixelWrite(RGB_PIN, r, g, b);
 }
 
 // --------------------- Audio Chimes ---------------------
@@ -255,17 +252,19 @@ size_t readHttpToPsram(HTTPClient& http, uint8_t* dst, size_t maxBytes) {
   return totalRead;
 }
 
+bool wakeNetActive = false;
+
 // --------------------- Pause / Resume WakeNet Around Mic Capture ---------------------
 void pauseWakeNet() {
 #if ENABLE_WAKENET
-  ESP_SR.pause();
+  if (wakeNetActive) ESP_SR.pause();
 #endif
 }
 
 void resumeWakeNet() {
 #if ENABLE_WAKENET
   wakeWordDetected = false;
-  ESP_SR.resume();
+  if (wakeNetActive) ESP_SR.resume();
 #endif
 }
 
@@ -361,8 +360,8 @@ bool sendToNeptuneBinary(size_t wavLen) {
     return false;
   }
 
-  const char* headerKeys[] = { "X-Neptune-Transcript", "X-Neptune-Reply", "X-Neptune-Followup" };
-  http.collectHeaders(headerKeys, 3);
+  const char* headerKeys[] = { "X-Neptune-Transcript", "X-Neptune-Reply", "X-Neptune-Followup", "X-Neptune-Played-On" };
+  http.collectHeaders(headerKeys, 4);
   http.addHeader("Content-Type", "audio/wav");
   http.addHeader("X-Satellite-Id", satelliteId);
   http.addHeader("X-Satellite-Room", SATELLITE_ROOM);
@@ -371,19 +370,27 @@ bool sendToNeptuneBinary(size_t wavLen) {
   int httpCode = http.POST(wavBuffer, wavLen);
   bool allowFollowup = false;
 
-  if (httpCode == 200) {
+  if (httpCode == 200 || httpCode == 204) {
     String transcript = http.header("X-Neptune-Transcript");
     String reply      = http.header("X-Neptune-Reply");
+    String playedOn   = http.header("X-Neptune-Played-On");
     allowFollowup     = (http.header("X-Neptune-Followup") == "1");
     if (transcript.length() > 0) Serial.printf("[YOU]     %s\n", transcript.c_str());
-    if (reply.length() > 0)      Serial.printf("[NEPTUNE] %s\n", reply.c_str());
+    if (reply.length() > 0)      Serial.printf("[NEPTUNE] (%s) %s\n", playedOn.c_str(), reply.c_str());
 
-    size_t wavBytes = readHttpToPsram(http, respBuffer, MAX_RESP_BYTES);
-    http.end();
-    if (wavBytes > 44 && !isMuted) playWavFromMemory(respBuffer, wavBytes);
-    else if (wavBytes <= 44) playDoneChime();
-  } else if (httpCode == 204) {
-    http.end();
+    if (httpCode == 200) {
+      size_t wavBytes = readHttpToPsram(http, respBuffer, MAX_RESP_BYTES);
+      http.end();
+      if (wavBytes > 44 && !isMuted) playWavFromMemory(respBuffer, wavBytes);
+      else if (wavBytes <= 44) playDoneChime();
+    } else {
+      http.end();
+      // Played on House Speakers (Ethernet/VLC) — keep buzzing 3.3V speaker silent!
+      if (playedOn == "house_speakers") {
+        setStatusLed(0, 28, 32); // Cyan while house speakers reply
+        delay(2200);
+      }
+    }
   } else {
     http.end();
     setStatusLed(40, 0, 0);
@@ -571,11 +578,17 @@ void setup() {
   pollNeptuneHub();
 
 #if ENABLE_WAKENET
-  ESP_SR.onEvent(onSrEvent);
-  if (ESP_SR.begin(i2sMic, nullptr, 0, SR_CHANNELS_MONO, SR_MODE_WAKEWORD)) {
-    Serial.println("[WAKENET] Active! Say \"Hi ESP\" to wake Neptune-AI.");
+  const esp_partition_t* modelPart = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "model");
+  if (modelPart != nullptr) {
+    ESP_SR.onEvent(onSrEvent);
+    if (ESP_SR.begin(i2sMic, nullptr, 0, SR_CHANNELS_MONO, SR_MODE_WAKEWORD)) {
+      wakeNetActive = true;
+      Serial.println("[WAKENET] Active! Say \"Hi ESP\" to wake Neptune-AI.");
+    } else {
+      Serial.println("[WAKENET] Init failed — BOOT button & Intercom still active.");
+    }
   } else {
-    Serial.println("[WAKENET] Init failed — BOOT button & Intercom still active.");
+    Serial.println("[WAKENET] No 'model' partition found! Select Tools -> Partition Scheme -> '16M Flash (3MB APP/9.9MB FATFS)' is missing model; pick a scheme with ESP-SR/model or set ENABLE_WAKENET false. Running with BOOT button + Intercom.");
   }
 #endif
 

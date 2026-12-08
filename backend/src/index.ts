@@ -602,13 +602,19 @@ export function registerRoutes(fastify: FastifyInstance, engine: NeptuneEngine):
       const clientIp = String(request.headers['x-forwarded-for'] || request.ip || 'unknown').split(',')[0].trim();
       const wavBuf = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
 
-      const res = await engine.handleSatelliteVoice(wavBuf, { id: satId, room: satRoom, ip: clientIp });
+      const res = await engine.handleSatelliteVoice(wavBuf, {
+        id: satId,
+        room: satRoom,
+        ip: clientIp,
+        host: String(request.headers.host || ''),
+      });
       const safeHeader = (s: string) => s.replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240);
 
       reply.header('X-Neptune-Transcript', safeHeader(res.transcript));
       reply.header('X-Neptune-Reply', safeHeader(res.reply));
       reply.header('X-Neptune-Followup', res.followup ? '1' : '0');
       reply.header('X-Neptune-Latency', String(res.latencyMs));
+      reply.header('X-Neptune-Played-On', res.playedOn);
 
       if (res.statusCode === 204 || !res.wav) {
         return reply.status(204).send();
@@ -672,7 +678,7 @@ export function registerRoutes(fastify: FastifyInstance, engine: NeptuneEngine):
     async (
       request: FastifyRequest<{
         Params: { id: string };
-        Body: { name?: string; room?: string; volume?: number; muted?: boolean };
+        Body: { name?: string; room?: string; volume?: number; muted?: boolean; outputMode?: 'house_speakers' | 'satellite' };
       }>,
       reply: FastifyReply
     ) => {
@@ -904,6 +910,7 @@ async function start(): Promise<void> {
     engine.agendaDaemon.stop();
     engine.adhanManager.stop();
     engine.homeMonitor.stop();
+    engine.stopTimerWatcher();
     await fastify.close();
     process.exit(0);
   };
@@ -918,12 +925,14 @@ async function start(): Promise<void> {
     engine.agendaDaemon.start(3000);
     engine.adhanManager.start(15000);
     engine.homeMonitor.start(30000);
+    engine.startTimerWatcher();
     await fastify.listen({ port, host });
     fastify.log.info(`Neptune-AI Core Backend listening on http://${host}:${port}`);
   } catch (err) {
     engine.agendaDaemon.stop();
     engine.adhanManager.stop();
     engine.homeMonitor.stop();
+    engine.stopTimerWatcher();
     fastify.log.error(err);
     process.exit(1);
   }

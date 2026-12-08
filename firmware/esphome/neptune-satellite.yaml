@@ -1,0 +1,90 @@
+# Neptune-AI ESP32-S3 N16R8 True Hands-Free Wake-Word Satellite (ESPHome + microWakeWord)
+# Flash via Home Assistant ESPHome Add-on or `esphome run neptune-satellite.yaml`
+# Hardware: ESP32-S3-DevKitC-1 N16R8 + INMP441 (SCK=4, WS=5, SD=6) + MAX98357A (BCLK=15, LRC=16, DIN=7) + RGB LED (GPIO 48)
+
+esphome:
+  name: neptune-living-room
+  friendly_name: Neptune Living Room Satellite
+
+esp32:
+  board: esp32-s3-devkitc-1
+  framework:
+    type: esp-idf
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+
+api:
+
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+i2s_audio:
+  - id: i2s_mic_bus
+    i2s_lrclk_pin: GPIO5
+    i2s_bclk_pin: GPIO4
+  - id: i2s_spk_bus
+    i2s_lrclk_pin: GPIO16
+    i2s_bclk_pin: GPIO15
+
+microphone:
+  - platform: i2s_audio
+    id: mic_inmp441
+    i2s_audio_id: i2s_mic_bus
+    adc_type: external
+    i2s_din_pin: GPIO6
+    pdm: false
+    bits_per_sample: 32bit
+    channel: left
+
+speaker:
+  - platform: i2s_audio
+    id: spk_max98357a
+    i2s_audio_id: i2s_spk_bus
+    dac_type: external
+    i2s_dout_pin: GPIO7
+    mode: mono
+
+light:
+  - platform: esp32_rmt_led_strip
+    id: status_led
+    name: "Status RGB LED"
+    pin: GPIO48
+    chipset: WS2812
+    num_leds: 1
+    rgb_order: GRB
+
+micro_wake_word:
+  microphone: mic_inmp441
+  models:
+    - model: hey_jarvis
+    - model: okay_nabu
+  on_wake_word_detected:
+    - light.turn_on:
+        id: status_led
+        red: 0%
+        green: 40%
+        blue: 100%
+    - voice_assistant.start:
+
+voice_assistant:
+  microphone: mic_inmp441
+  speaker: spk_max98357a
+  use_wake_word: false
+  noise_suppression_level: 2
+  auto_gain: 31dBFS
+  volume_multiplier: 2.0
+  on_end:
+    - light.turn_on:
+        id: status_led
+        red: 0%
+        green: 30%
+        blue: 0%
+    - micro_wake_word.start:

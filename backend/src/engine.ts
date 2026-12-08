@@ -943,13 +943,64 @@ export class NeptuneEngine {
     };
   }
 
+  private timerWatchHandle: NodeJS.Timeout | null = null;
+  private announcedTimers: Set<string> = new Set();
+
+  /**
+   * Synthesize text with Piper (en_US-ryan-high) and play it on the House Speakers (VLC-Telnet).
+   */
+  public async speakOnHouseSpeakers(text: string, hostHeader?: string): Promise<boolean> {
+    const clean = String(text || '').trim();
+    if (!clean) return false;
+    try {
+      const wav = await synthesizeSpeechWyoming(clean);
+      if (!wav || wav.length <= 44) return false;
+      const clipId = this.satellites.saveIntercomClip(wav);
+      const host = String(hostHeader || process.env.NEPTUNE_LAN_HOST || '192.168.1.16').split(':')[0];
+      const clipUrl = `http://${host}/api/satellites/intercom/clip/${clipId}.wav`;
+      const haRes = await this.haClient.callService('media_player', 'play_media', this.config.speakerEntity, {
+        media_content_id: clipUrl,
+        media_content_type: 'music',
+      });
+      return haRes.success;
+    } catch (err) {
+      console.error('speakOnHouseSpeakers error:', err);
+      return false;
+    }
+  }
+
+  public startTimerWatcher(): void {
+    if (this.timerWatchHandle) return;
+    this.timerWatchHandle = setInterval(() => {
+      const now = Date.now();
+      for (const t of this.brain.getActiveTimers()) {
+        const endMs = new Date(t.endsAt).getTime();
+        if (Number.isFinite(endMs) && endMs <= now && !this.announcedTimers.has(t.id)) {
+          this.announcedTimers.add(t.id);
+          const msg = `Attention! Your timer for ${t.label} is finished.`;
+          this.brain.pushDisplayCard({ type: 'timer', title: `Timer Finished: ${t.label}`, speech: msg }, 20000);
+          void this.speakOnHouseSpeakers(msg);
+          this.brain.deleteTimer(t.id);
+        }
+      }
+    }, 2000);
+  }
+
+  public stopTimerWatcher(): void {
+    if (this.timerWatchHandle) {
+      clearInterval(this.timerWatchHandle);
+      this.timerWatchHandle = null;
+    }
+  }
+
   /**
    * Fast zero-base64 binary voice pipeline for ESP32-S3 Voice Satellites.
-   * Accepts raw WAV bytes in, returns raw Piper WAV bytes out.
+   * By default, plays Piper's reply through the House Speakers (Ethernet/VLC) so the
+   * tiny 3.3V ESP32 speaker stays silent unless House Speakers fail or outputMode='satellite'.
    */
   public async handleSatelliteVoice(
     wavBuf: Buffer,
-    meta: { id: string; room?: string; ip?: string }
+    meta: { id: string; room?: string; ip?: string; host?: string }
   ): Promise<{
     statusCode: number;
     wav: Buffer | null;
@@ -957,10 +1008,11 @@ export class NeptuneEngine {
     reply: string;
     latencyMs: number;
     followup: boolean;
+    playedOn: 'house_speakers' | 'satellite' | 'none';
   }> {
     const start = Date.now();
     const satId = meta.id || 'esp32-satellite';
-    this.satellites.heartbeat({ id: satId, room: meta.room, ip: meta.ip });
+    const satState = this.satellites.heartbeat({ id: satId, room: meta.room, ip: meta.ip });
 
     let transcript = '';
     if (wavBuf && wavBuf.length > 44) {
@@ -979,6 +1031,7 @@ export class NeptuneEngine {
         reply: '',
         latencyMs: Date.now() - start,
         followup: false,
+        playedOn: 'none',
       };
     }
 
@@ -997,6 +1050,19 @@ export class NeptuneEngine {
       this.ollamaAgent.recordTurn(transcript, replySpeech);
     }
 
+    // If this command started Quran/Radio playback on House Speakers, don't overwrite the stream with TTS!
+    if (bodyObj.route === 'brain_stream') {
+      return {
+        statusCode: 204,
+        wav: null,
+        transcript,
+        reply: replySpeech,
+        latencyMs: Date.now() - start,
+        followup: false,
+        playedOn: 'house_speakers',
+      };
+    }
+
     let wavOut: Buffer | null = null;
     try {
       const synthesized = await synthesizeSpeechWyoming(replySpeech);
@@ -1007,6 +1073,28 @@ export class NeptuneEngine {
       console.error('Satellite Piper TTS error:', err);
     }
 
+    // Primary output: House Speakers (Ethernet/VLC) — ESP32 speaker is fallback only
+    if (wavOut && satState.outputMode === 'house_speakers') {
+      const clipId = this.satellites.saveIntercomClip(wavOut);
+      const host = String(meta.host || process.env.NEPTUNE_LAN_HOST || '192.168.1.16').split(':')[0];
+      const clipUrl = `http://${host}/api/satellites/intercom/clip/${clipId}.wav`;
+      const haRes = await this.haClient.callService('media_player', 'play_media', this.config.speakerEntity, {
+        media_content_id: clipUrl,
+        media_content_type: 'music',
+      });
+      if (haRes.success) {
+        return {
+          statusCode: 204,
+          wav: null,
+          transcript,
+          reply: replySpeech,
+          latencyMs: Date.now() - start,
+          followup: true,
+          playedOn: 'house_speakers',
+        };
+      }
+    }
+
     return {
       statusCode: 200,
       wav: wavOut,
@@ -1014,6 +1102,7 @@ export class NeptuneEngine {
       reply: replySpeech,
       latencyMs: Date.now() - start,
       followup: true,
+      playedOn: wavOut ? 'satellite' : 'none',
     };
   }
 
@@ -1133,6 +1222,56 @@ export class NeptuneEngine {
       .replace(/^(?:hey|hi|hello|ok|okay)?\s*,?\s*neptune[,!.\s]+/i, '')
       .replace(/^(?:hello|hi|hey)[,!.\s]+(?=[a-z0-9])/i, '')
       .trim();
+
+    // 0b. Quran & Live Radio Streaming on House Speakers
+    if (/^(?:play|start|turn on)\s+(?:the\s+)?(?:holy\s+)?(?:quran|koran|mishary|surah|recitation)\b/i.test(trimmed)) {
+      const streamUrl = 'https://backup.qurango.net/radio/mishary_alafasi';
+      const haRes = await this.haClient.callService('media_player', 'play_media', this.config.speakerEntity, {
+        media_content_id: streamUrl,
+        media_content_type: 'music',
+      });
+      const speech = haRes.success
+        ? 'Playing Holy Quran recitation by Mishary Alafasy on the house speakers.'
+        : 'Could not start Quran stream on the house speakers.';
+      this.brain.pushDisplayCard({
+        type: 'answer',
+        title: 'Now Playing: Holy Quran',
+        subtitle: 'Mishary Rashid Alafasy · House Speakers',
+        speech,
+      }, 60000);
+      return { route: 'brain_stream', speech, success: haRes.success };
+    }
+
+    if (/^(?:play|start|turn on)\s+(?:the\s+)?(?:dubai\s+)?(?:radio|lofi|chill\s+radio|news\s+radio)\b/i.test(trimmed)) {
+      const isNews = /\bnews\b/i.test(trimmed);
+      const isLofi = /\blofi|chill\b/i.test(trimmed);
+      const streamUrl = isNews
+        ? 'https://stream.live.vc.bbcmedia.co.uk/bbc_world_service'
+        : isLofi
+          ? 'https://play.streamafrica.net/lofiradio'
+          : 'https://n0a.radiojar.com/8s5u5tpdtwzuv';
+      const label = isNews ? 'BBC World Service News' : isLofi ? 'Lo-Fi Chill Radio' : 'Live Radio';
+      const haRes = await this.haClient.callService('media_player', 'play_media', this.config.speakerEntity, {
+        media_content_id: streamUrl,
+        media_content_type: 'music',
+      });
+      const speech = haRes.success
+        ? `Playing ${label} on the house speakers.`
+        : `Could not start ${label} on the house speakers.`;
+      this.brain.pushDisplayCard({
+        type: 'answer',
+        title: `Now Playing: ${label}`,
+        subtitle: 'House Speakers',
+        speech,
+      }, 60000);
+      return { route: 'brain_stream', speech, success: haRes.success };
+    }
+
+    if (/^(?:stop|pause|turn off)\s+(?:the\s+)?(?:quran|koran|radio|music|house\s+speakers?|speakers?)\b/i.test(trimmed)) {
+      const haRes = await this.haClient.callService('media_player', 'media_stop', this.config.speakerEntity, {});
+      const speech = haRes.success ? 'Stopped playback on the house speakers.' : 'House speakers stopped.';
+      return { route: 'brain_stream', speech, success: haRes.success };
+    }
 
     // 0. Conversational & Capability Intents (before web search)
     if (/^(?:what can you do|help|what are your features|who are you|what are you|what is your name|introduce yourself)[?!.\s]*$/i.test(trimmed)) {
@@ -1779,18 +1918,23 @@ export class NeptuneEngine {
         };
       }
 
-      // 5. Whole-House Speaker Broadcast
+      // 5. Whole-House Speaker Broadcast (uses natural Piper Ryan voice on House Speakers!)
       if (fpResult.intent === 'whole_house_broadcast' && typeof fpResult.data?.message === 'string') {
-        const haRes = await this.haClient.callService('tts', 'speak', 'tts.google_translate_en_com', {
-          media_player_entity_id: this.config.speakerEntity,
-          message: fpResult.data.message,
-        });
+        const spokenOk = await this.speakOnHouseSpeakers(fpResult.data.message);
+        const haRes = spokenOk
+          ? { success: true }
+          : await this.haClient.callService('tts', 'speak', 'tts.google_translate_en_com', {
+              media_player_entity_id: this.config.speakerEntity,
+              message: fpResult.data.message,
+            });
         return {
           statusCode: 200,
           body: {
             path: 'fast-path-broadcast',
             latency_ms: Date.now() - startTime,
-            speech: fpResult.confirmation_speech,
+            speech: haRes.success
+              ? `Announced on house speakers: "${fpResult.data.message}".`
+              : fpResult.confirmation_speech,
             success: haRes.success,
           },
         };
