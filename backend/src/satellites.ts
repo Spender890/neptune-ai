@@ -22,6 +22,8 @@ export interface SatelliteState extends SatelliteConfig {
   firmware: string;
   uptimeSec: number;
   noiseFloor: number;
+  micPeak: number;
+  micChannel: string;
   lastSeen: string;
   online: boolean;
   liveCallActive: boolean;
@@ -64,6 +66,8 @@ export class SatelliteManager {
       firmware: string;
       uptimeSec: number;
       noiseFloor: number;
+      micPeak: number;
+      micChannel: string;
       lastSeenMs: number;
       lastTranscript?: string;
       lastReply?: string;
@@ -197,6 +201,8 @@ export class SatelliteManager {
     firmware?: string;
     uptimeSec?: number;
     noiseFloor?: number;
+    micPeak?: number;
+    micChannel?: string;
     muted?: boolean;
   }): SatelliteState {
     const cleanId = String(input.id || 'esp32-satellite').trim().slice(0, 64) || 'esp32-satellite';
@@ -228,6 +234,8 @@ export class SatelliteManager {
       firmware: input.firmware || prev?.firmware || '1.0',
       uptimeSec: typeof input.uptimeSec === 'number' && Number.isFinite(input.uptimeSec) ? input.uptimeSec : prev?.uptimeSec ?? 0,
       noiseFloor: typeof input.noiseFloor === 'number' && Number.isFinite(input.noiseFloor) ? input.noiseFloor : prev?.noiseFloor ?? 0,
+      micPeak: typeof input.micPeak === 'number' && Number.isFinite(input.micPeak) ? input.micPeak : prev?.micPeak ?? 0,
+      micChannel: typeof input.micChannel === 'string' && input.micChannel.trim() ? input.micChannel.trim().slice(0, 8) : prev?.micChannel ?? 'auto',
       lastSeenMs: Date.now(),
       lastTranscript: prev?.lastTranscript,
       lastReply: prev?.lastReply,
@@ -306,6 +314,8 @@ export class SatelliteManager {
       firmware: rt?.firmware || '1.0',
       uptimeSec: rt?.uptimeSec ?? 0,
       noiseFloor: rt?.noiseFloor ?? 0,
+      micPeak: rt?.micPeak ?? 0,
+      micChannel: rt?.micChannel || 'auto',
       lastSeen: lastSeenMs ? new Date(lastSeenMs).toISOString() : '',
       online: lastSeenMs > 0 && now - lastSeenMs < ONLINE_TIMEOUT_MS,
       liveCallActive: this.isLiveCallActive(id),

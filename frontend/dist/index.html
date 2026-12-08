@@ -1278,9 +1278,12 @@
       <div id="intercom-status-msg" style="font-size:0.83rem; color:var(--text-muted); margin-bottom:0.5rem;">
         Click <strong>Start Live Call</strong> to hear the room continuously in real time, and click <strong>Talk to Room</strong> to speak back through the satellite or house speakers.
       </div>
-      <div id="intercom-reply-bar" style="display:none; align-items:center; justify-content:space-between; gap:0.5rem; background:rgba(5,150,105,0.16); border:1px solid #059669; border-radius:10px; padding:0.55rem 0.8rem; font-size:0.84rem;">
-        <span id="intercom-reply-label">&#128266; Incoming voice from Living Room</span>
-        <button class="btn-send" style="padding:0.3rem 0.7rem; font-size:0.78rem;" onclick="replayLastRoomVoice()">&#9654; Replay</button>
+      <div id="intercom-reply-bar" style="display:none; flex-direction:column; gap:0.45rem; background:rgba(5,150,105,0.16); border:1px solid #059669; border-radius:10px; padding:0.65rem 0.85rem; font-size:0.84rem;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; flex-wrap:wrap;">
+          <span id="intercom-reply-label">&#128266; Incoming voice from Room</span>
+          <button class="btn-send" style="padding:0.3rem 0.7rem; font-size:0.78rem;" onclick="replayLastRoomVoice()">&#9654; Play Boosted</button>
+        </div>
+        <audio id="intercom-reply-player" controls style="width:100%; height:34px;"></audio>
       </div>
     </div>
 
@@ -2905,6 +2908,16 @@
     let intercomStream = null;
     let lastRoomReplyId = null;
     let lastRoomReplyUrl = null;
+    let lastRoomReplyBuf = null;
+
+    async function ensureCockpitAudioCtx() {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!liveAudioCtx) liveAudioCtx = new AudioCtx();
+        if (liveAudioCtx.state === 'suspended') await liveAudioCtx.resume();
+      } catch {}
+      return liveAudioCtx;
+    }
 
     async function toggleIntercomTalk() {
       const btn = document.getElementById('intercom-talk-btn');
@@ -3047,6 +3060,7 @@
     });
 
     async function triggerRoomListen() {
+      await ensureCockpitAudioCtx();
       const targetId = document.getElementById('sat-broadcast-target')?.value || 'all';
       const st = document.getElementById('intercom-status-msg');
       const badge = document.getElementById('intercom-live-state');
@@ -3054,13 +3068,56 @@
       if (badge) badge.textContent = 'Listening...';
       const res = await apiFetch(`/api/satellites/${encodeURIComponent(targetId)}/listen`, { method: 'POST' });
       const data = await res.json();
-      if (st) st.textContent = res.ok ? 'Room mic triggered! Waiting for voice reply...' : (data.error || 'No satellite found.');
+      if (st) st.textContent = res.ok ? 'Room mic triggered! Speak in the room — audio will play here automatically...' : (data.error || 'No satellite found.');
     }
 
-    function replayLastRoomVoice() {
-      if (!lastRoomReplyUrl) return;
-      const audio = new Audio(lastRoomReplyUrl);
-      audio.play().catch(() => {});
+    async function replayLastRoomVoice() {
+      const ctx = await ensureCockpitAudioCtx();
+      if (ctx && lastRoomReplyBuf && lastRoomReplyBuf.byteLength > 44) {
+        try {
+          const decoded = await ctx.decodeAudioData(lastRoomReplyBuf.slice(0));
+          const src = ctx.createBufferSource();
+          const gain = ctx.createGain();
+          gain.gain.value = 1.8; // +5 dB boost so quiet room voices play loud & clear
+          src.buffer = decoded;
+          src.connect(gain);
+          gain.connect(ctx.destination);
+          src.start(0);
+          return;
+        } catch {}
+      }
+      const player = document.getElementById('intercom-reply-player');
+      if (player && player.src) {
+        player.currentTime = 0;
+        player.play().catch(() => {});
+      }
+    }
+
+    async function loadAndShowRoomNote(r, autoPlay) {
+      const bar = document.getElementById('intercom-reply-bar');
+      const lbl = document.getElementById('intercom-reply-label');
+      const badge = document.getElementById('intercom-live-state');
+      const st = document.getElementById('intercom-status-msg');
+      const player = document.getElementById('intercom-reply-player');
+
+      const audioRes = await apiFetch(`/api/satellites/intercom/reply/${encodeURIComponent(r.id)}.wav`);
+      if (!audioRes.ok) return;
+      const arrBuf = await audioRes.arrayBuffer();
+      lastRoomReplyBuf = arrBuf;
+      const blob = new Blob([arrBuf], { type: 'audio/wav' });
+      if (lastRoomReplyUrl) URL.revokeObjectURL(lastRoomReplyUrl);
+      lastRoomReplyUrl = URL.createObjectURL(blob);
+
+      const durSec = Math.max(0, (arrBuf.byteLength - 44) / 32000).toFixed(1);
+      if (lbl) lbl.textContent = `🔊 Voice Note from ${r.room} (${durSec}s · ${new Date(r.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`;
+      if (player) player.src = lastRoomReplyUrl;
+      if (bar) bar.style.display = 'flex';
+      if (badge) badge.textContent = 'Note Ready';
+      if (st && autoPlay) st.textContent = `Playing ${durSec}s room voice note from ${r.room}!`;
+
+      if (autoPlay) {
+        await replayLastRoomVoice();
+      }
     }
 
     async function pollRoomIntercomReply() {
@@ -3071,25 +3128,13 @@
         const r = data && data.reply;
         if (!r || !r.id) return;
         if (lastRoomReplyId === null) {
-          lastRoomReplyId = r.id; // Don't auto-play stale clip on first page load
+          lastRoomReplyId = r.id;
+          await loadAndShowRoomNote(r, false); // Load player UI without unprompted blast on page open
           return;
         }
         if (r.id !== lastRoomReplyId) {
           lastRoomReplyId = r.id;
-          const bar = document.getElementById('intercom-reply-bar');
-          const lbl = document.getElementById('intercom-reply-label');
-          const badge = document.getElementById('intercom-live-state');
-          if (lbl) lbl.textContent = `🔊 Voice from ${r.room} (${new Date(r.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})`;
-          if (bar) bar.style.display = 'flex';
-          if (badge) badge.textContent = 'Room Replied';
-
-          const audioRes = await apiFetch(`/api/satellites/intercom/reply/${encodeURIComponent(r.id)}.wav`);
-          if (audioRes.ok) {
-            const blob = await audioRes.blob();
-            if (lastRoomReplyUrl) URL.revokeObjectURL(lastRoomReplyUrl);
-            lastRoomReplyUrl = URL.createObjectURL(blob);
-            replayLastRoomVoice();
-          }
+          await loadAndShowRoomNote(r, true); // Auto-play newly recorded room note!
         }
       } catch {}
     }
@@ -3127,6 +3172,12 @@
           const wakeMode = s.wakeMode || 'button';
           const ledPin = s.ledPin !== undefined ? Number(s.ledPin) : 48;
           const followupOn = s.followup !== false;
+          const micCh = s.micChannel || 'auto';
+          const micPk = Number(s.micPeak || 0);
+          const micDead = s.online && micCh === 'NONE';
+          const micBadgeHtml = micDead
+            ? `<div style="font-size:0.76rem; color:#fca5a5; background:rgba(239,68,68,0.16); border:1px solid rgba(239,68,68,0.4); border-radius:7px; padding:0.32rem 0.55rem;">&#9888;&#65039; Mic Signal = 0 (Check INMP441 jumper wires: VDD=3.3V, GND, SCK=GPIO4, WS=GPIO5, SD=GPIO6)</div>`
+            : `<div style="font-size:0.75rem; color:var(--text-muted);">Mic: <strong style="color:var(--accent);">CH-${escapeHtml(micCh)}</strong> &bull; Peak <strong>${escapeHtml(String(micPk))}</strong> &bull; Floor ${escapeHtml(String(s.noiseFloor || 0))}</div>`;
           return `
             <div style="background:rgba(0,0,0,0.3); border:1px solid var(--card-border); border-radius:12px; padding:1rem; display:flex; flex-direction:column; gap:0.65rem;">
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.4rem;">
@@ -3134,8 +3185,9 @@
                   <span style="display:inline-block; width:9px; height:9px; border-radius:50%; background:${dotColor}; margin-right:6px;"></span>
                   ${escapeHtml(s.room)} <span style="color:var(--text-muted); font-weight:400; font-size:0.78rem;">(${escapeHtml(s.id)})</span>
                 </div>
-                <span style="font-family:monospace; font-size:0.75rem; color:var(--accent);">${escapeHtml(s.ip)} &bull; ${escapeHtml(String(s.rssi || 0))} dBm &bull; FW ${escapeHtml(s.firmware || '1.0')}${s.noiseFloor ? ` &bull; NF ${escapeHtml(String(s.noiseFloor))}` : ''}</span>
+                <span style="font-family:monospace; font-size:0.75rem; color:var(--accent);">${escapeHtml(s.ip)} &bull; ${escapeHtml(String(s.rssi || 0))} dBm &bull; FW ${escapeHtml(s.firmware || '1.0')}</span>
               </div>
+              ${micBadgeHtml}
               <div style="font-size:0.8rem; color:var(--text-muted);">
                 ${s.lastTranscript ? `<div>Last heard: <strong style="color:var(--text);">"${escapeHtml(s.lastTranscript)}"</strong></div>` : '<div>Ready for voice commands</div>'}
                 ${s.lastReply ? `<div style="margin-top:2px;">Replied: ${escapeHtml(s.lastReply)}</div>` : ''}
@@ -3178,17 +3230,19 @@
     }
 
     async function triggerSatelliteAction(id, action) {
+      if (action === 'listen') await ensureCockpitAudioCtx();
       const st = document.getElementById('sat-broadcast-status');
+      const ist = document.getElementById('intercom-status-msg');
       const res = await apiFetch(`/api/satellites/${encodeURIComponent(id)}/action`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action }),
       });
-      if (st) {
-        st.textContent = res.ok
-          ? (action === 'wake_ai' ? 'Triggered AI listening on satellite!' : action === 'listen' ? 'Recording room voice note...' : 'Sent ping chime!')
-          : 'Failed to reach satellite.';
-      }
+      const msg = res.ok
+        ? (action === 'wake_ai' ? 'Triggered AI listening on satellite — speak now!' : action === 'listen' ? 'Recording room voice note — speak in the room, it will play above automatically!' : 'Sent ping chime!')
+        : 'Failed to reach satellite.';
+      if (st) st.textContent = msg;
+      if (ist && action === 'listen') ist.textContent = msg;
     }
 
     async function updateSatelliteConfig(id, patch) {

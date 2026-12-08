@@ -638,6 +638,8 @@ export function registerRoutes(fastify: FastifyInstance, engine: NeptuneEngine):
           fw?: string;
           uptime?: string;
           nf?: string;
+          pk?: string;
+          ch?: string;
           muted?: string;
           wait?: string;
         };
@@ -656,6 +658,8 @@ export function registerRoutes(fastify: FastifyInstance, engine: NeptuneEngine):
         firmware: q.fw,
         uptimeSec: q.uptime !== undefined ? Number(q.uptime) : undefined,
         noiseFloor: q.nf !== undefined ? Number(q.nf) : undefined,
+        micPeak: q.pk !== undefined ? Number(q.pk) : undefined,
+        micChannel: q.ch,
         muted: q.muted === '1' ? true : q.muted === '0' ? false : undefined,
       });
 
