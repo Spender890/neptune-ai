@@ -34,8 +34,8 @@
 #include <math.h>
 
 // ===================== USER CONFIGURATION =====================
-const char* WIFI_SSID         = "YOUR_WIFI_NAME";
-const char* WIFI_PASSWORD     = "YOUR_WIFI_PASSWORD";
+const char* WIFI_SSID         = "MASROF";
+const char* WIFI_PASSWORD     = "MASROF203040";
 
 // Your Neptune-AI server base URL (via Caddy HTTPS on 192.168.1.16)
 const char* NEPTUNE_HOST      = "https://192.168.1.16";
@@ -50,9 +50,9 @@ const bool  FOLLOWUP_ENABLED  = true;  // true = listen 4.5s after reply for fol
 const int   FOLLOWUP_WAIT_MS  = 4500;  // How long to wait for follow-up speech
 const int   VAD_START_THRESH  = 1800;  // Mic level to trigger hands-free / follow-up speech
 const int   VAD_SILENCE_THRESH = 650;  // Mic level considered silence
-const int   SILENCE_STOP_MS   = 1100;  // Stop recording after 1.1s of silence
+const int   SILENCE_STOP_MS   = 800;   // Stop recording 0.8s after you finish speaking (faster!)
 const int   MAX_RECORD_SEC    = 7;     // Max utterance length in seconds
-const int   POLL_INTERVAL_MS  = 3500;  // Check for broadcasts & sync volume every 3.5s
+const int   POLL_INTERVAL_MS  = 1200;  // Check for intercom / broadcasts every 1.2s
 // ==============================================================
 
 // Pin Definitions (ESP32-S3 N16R8 Safe GPIOs)
@@ -67,7 +67,7 @@ const int   POLL_INTERVAL_MS  = 3500;  // Check for broadcasts & sync volume eve
 #define BOOT_BTN  0
 #define RGB_PIN   48
 
-static const char*    FIRMWARE_VER    = "2.0-max";
+static const char*    FIRMWARE_VER    = "2.1-fast";
 static const uint32_t MIC_SAMPLE_RATE = 16000;
 static const size_t   MAX_PCM_SAMPLES = MIC_SAMPLE_RATE * MAX_RECORD_SEC;
 static const size_t   MAX_WAV_BYTES   = 44 + (MAX_PCM_SAMPLES * sizeof(int16_t));
@@ -380,6 +380,50 @@ bool sendToNeptuneBinary(size_t wavLen) {
   return allowFollowup;
 }
 
+// --------------------- Simple 5s Room Intercom Reply ---------------------
+void recordAndUploadRoomAudio(int seconds) {
+  if (WiFi.status() != WL_CONNECTED) return;
+  playAnnounceChime();
+  setStatusLed(0, 40, 20); // Emerald = Recording Room Intercom
+
+  size_t targetSamples = min((size_t)(MIC_SAMPLE_RATE * seconds), MAX_PCM_SAMPLES);
+  int16_t* pcmOut = (int16_t*)(wavBuffer + 44);
+  int32_t rawBuf[256];
+  size_t captured = 0;
+
+  while (captured < targetSamples) {
+    size_t n = i2sMic.readBytes((char*)rawBuf, sizeof(rawBuf)) / sizeof(int32_t);
+    for (size_t i = 0; i < n && captured < targetSamples; i++) {
+      int32_t s = rawBuf[i] >> 13;
+      if (s > 32767) s = 32767;
+      if (s < -32768) s = -32768;
+      pcmOut[captured++] = (int16_t)s;
+    }
+  }
+
+  uint32_t pcmBytes = captured * sizeof(int16_t);
+  writeWavHeader(wavBuffer, pcmBytes, MIC_SAMPLE_RATE);
+
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient http;
+  http.setTimeout(15000);
+  if (http.begin(client, String(NEPTUNE_HOST) + "/api/satellites/intercom/reply")) {
+    http.addHeader("Content-Type", "audio/wav");
+    http.addHeader("X-Satellite-Id", satelliteId);
+    http.addHeader("X-Satellite-Room", SATELLITE_ROOM);
+    if (strlen(NEPTUNE_API_KEY) > 0) http.addHeader("X-API-Key", NEPTUNE_API_KEY);
+    int code = http.POST(wavBuffer, 44 + pcmBytes);
+    Serial.printf("[INTERCOM] Room audio sent (HTTP %d, %u bytes)\n", code, (unsigned)(44 + pcmBytes));
+    http.end();
+  }
+  playDoneChime();
+  setStatusLed(0, 28, 0);
+}
+
+// Forward declaration for remote wake
+void runVoiceInteraction();
+
 // --------------------- Heartbeat & Push Audio Poll ---------------------
 void pollNeptuneHub() {
   if (WiFi.status() != WL_CONNECTED) return;
@@ -388,7 +432,7 @@ void pollNeptuneHub() {
   client.setInsecure();
 
   HTTPClient http;
-  http.setTimeout(8000);
+  http.setTimeout(6000);
 
   String roomEnc = String(SATELLITE_ROOM);
   roomEnc.replace(" ", "%20");
@@ -404,18 +448,21 @@ void pollNeptuneHub() {
     "X-Satellite-Volume",
     "X-Satellite-Muted",
     "X-Job-Kind",
-    "X-Job-Text"
+    "X-Job-Text",
+    "X-Job-Action"
   };
-  http.collectHeaders(headerKeys, 4);
+  http.collectHeaders(headerKeys, 5);
 
   if (strlen(NEPTUNE_API_KEY) > 0) {
     http.addHeader("X-API-Key", NEPTUNE_API_KEY);
   }
 
   int httpCode = http.GET();
+  String action = "";
   if (httpCode == 200 || httpCode == 204) {
     String volStr = http.header("X-Satellite-Volume");
     String muteStr = http.header("X-Satellite-Muted");
+    action = http.header("X-Job-Action");
     if (volStr.length() > 0) {
       float v = volStr.toFloat();
       if (v >= 0.05f && v <= 1.0f) speakerVolume = v;
@@ -440,6 +487,12 @@ void pollNeptuneHub() {
     }
   } else {
     http.end();
+  }
+
+  if (action == "listen") {
+    recordAndUploadRoomAudio(5);
+  } else if (action == "wake_ai") {
+    runVoiceInteraction();
   }
 }
 
@@ -503,9 +556,10 @@ void setup() {
     while (true) delay(1000);
   }
 
-  // Connect Wi-Fi
+  // Connect Wi-Fi (disable modem sleep for lower HTTPS latency)
   Serial.printf("[WIFI] Connecting to %s", WIFI_SSID);
   WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   while (WiFi.status() != WL_CONNECTED) {
     delay(400);

@@ -1261,10 +1261,10 @@
       </div>
     </div>
 
-    <!-- Two-Way Room Intercom -->
+    <!-- Two-Way Room Intercom (Audio Only) -->
     <div class="card" data-page="satellites">
       <div class="card-title">
-        <span>&#127908; Live Room Intercom (Phone &harr; Room)</span>
+        <span>&#127908; Room Intercom (Cockpit &harr; ESP32)</span>
         <span class="status-val" id="intercom-live-state">Ready</span>
       </div>
       <div style="display:flex; gap:0.5rem; flex-wrap:wrap; margin-bottom:0.75rem; align-items:center;">
@@ -1273,10 +1273,10 @@
           <option value="house_speakers">Output: House Speakers (VLC)</option>
         </select>
         <button id="intercom-talk-btn" class="btn-send" style="background:#2563eb; color:#fff; padding:0.65rem 1.1rem;" onclick="toggleIntercomTalk()">&#127908; Talk to Room</button>
-        <button id="intercom-live-btn" class="btn-send" style="background:#059669; color:#fff; padding:0.65rem 1.1rem;" onclick="toggleLiveRoomCall()">&#128222; Start Live Call</button>
+        <button id="intercom-listen-btn" class="btn-send" style="background:#059669; color:#fff; padding:0.65rem 1.1rem;" onclick="triggerIntercomListen()">&#128066; Listen to Room (5s)</button>
       </div>
       <div id="intercom-status-msg" style="font-size:0.83rem; color:var(--text-muted); margin-bottom:0.5rem;">
-        Click <strong>Start Live Call</strong> to hear the room continuously in real time, and click <strong>Talk to Room</strong> to speak back through the satellite or house speakers.
+        Click <strong>Talk to Room</strong> to speak through the ESP32 speaker, or <strong>Listen to Room (5s)</strong> to hear a 5-second audio clip from the room.
       </div>
       <div id="intercom-reply-bar" style="display:none; flex-direction:column; gap:0.45rem; background:rgba(5,150,105,0.16); border:1px solid #059669; border-radius:10px; padding:0.65rem 0.85rem; font-size:0.84rem;">
         <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; flex-wrap:wrap;">
@@ -3166,15 +3166,6 @@
         listEl.innerHTML = sats.map(s => {
           const dotColor = s.online ? 'var(--success)' : 'var(--danger)';
           const volPct = Math.round((typeof s.volume === 'number' ? s.volume : 0.75) * 100);
-          const wakeMode = s.wakeMode || 'button';
-          const ledPin = s.ledPin !== undefined ? Number(s.ledPin) : 99;
-          const followupOn = s.followup !== false;
-          const micCh = s.micChannel || 'auto';
-          const micPk = Number(s.micPeak || 0);
-          const micDead = s.online && micCh === 'NONE';
-          const micBadgeHtml = micDead
-            ? `<div style="font-size:0.76rem; color:#fca5a5; background:rgba(239,68,68,0.16); border:1px solid rgba(239,68,68,0.4); border-radius:7px; padding:0.32rem 0.55rem;">&#9888;&#65039; Mic Signal = 0 (Check INMP441 jumper wires: VDD=3.3V, GND, SCK=GPIO4, WS=GPIO5, SD=GPIO6)</div>`
-            : `<div style="font-size:0.75rem; color:var(--text-muted);">Mic: <strong style="color:var(--accent);">CH-${escapeHtml(micCh)}</strong> &bull; Peak <strong>${escapeHtml(String(micPk))}</strong> &bull; Floor ${escapeHtml(String(s.noiseFloor || 0))}</div>`;
           return `
             <div style="background:rgba(0,0,0,0.3); border:1px solid var(--card-border); border-radius:12px; padding:1rem; display:flex; flex-direction:column; gap:0.65rem;">
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.4rem;">
@@ -3182,18 +3173,15 @@
                   <span style="display:inline-block; width:9px; height:9px; border-radius:50%; background:${dotColor}; margin-right:6px;"></span>
                   ${escapeHtml(s.room)} <span style="color:var(--text-muted); font-weight:400; font-size:0.78rem;">(${escapeHtml(s.id)})</span>
                 </div>
-                <span style="font-family:monospace; font-size:0.75rem; color:var(--accent);">${escapeHtml(s.ip)} &bull; ${escapeHtml(String(s.rssi || 0))} dBm &bull; FW ${escapeHtml(s.firmware || '1.0')}</span>
+                <span style="font-family:monospace; font-size:0.75rem; color:var(--accent);">${escapeHtml(s.ip)} &bull; ${escapeHtml(String(s.rssi || 0))} dBm &bull; FW ${escapeHtml(s.firmware || '2.1')}</span>
               </div>
-              ${micBadgeHtml}
               <div style="font-size:0.8rem; color:var(--text-muted);">
                 ${s.lastTranscript ? `<div>Last heard: <strong style="color:var(--text);">"${escapeHtml(s.lastTranscript)}"</strong></div>` : '<div>Ready for voice commands</div>'}
                 ${s.lastReply ? `<div style="margin-top:2px;">Replied: ${escapeHtml(s.lastReply)}</div>` : ''}
               </div>
               <div style="display:flex; gap:0.4rem; flex-wrap:wrap;">
-                <button class="btn-send" style="padding:0.32rem 0.65rem; font-size:0.77rem; background:#2563eb; color:#fff;" onclick="triggerSatelliteAction('${escapeHtml(s.id)}', 'wake_ai')">&#127897; Wake AI Mic</button>
-                <button class="btn-send" style="padding:0.32rem 0.65rem; font-size:0.77rem; background:#059669; color:#fff;" onclick="triggerSatelliteAction('${escapeHtml(s.id)}', 'listen')">&#128066; Record Room Note</button>
-                <button class="btn-send" style="padding:0.32rem 0.65rem; font-size:0.77rem; background:rgba(255,255,255,0.1); color:var(--text);" onclick="triggerSatelliteAction('${escapeHtml(s.id)}', 'chime')">&#128276; Ping Chime</button>
-                <button class="btn-send" style="padding:0.32rem 0.65rem; font-size:0.77rem; background:${followupOn ? 'rgba(37,99,235,0.22)' : 'rgba(255,255,255,0.08)'}; color:var(--text);" onclick="updateSatelliteConfig('${escapeHtml(s.id)}', { followup: ${!followupOn} })">Follow-up: ${followupOn ? 'ON' : 'OFF'}</button>
+                <button class="btn-send" style="padding:0.32rem 0.65rem; font-size:0.77rem; background:#2563eb; color:#fff;" onclick="triggerSatelliteAction('${escapeHtml(s.id)}', 'wake_ai')">&#127897; Wake AI</button>
+                <button class="btn-send" style="padding:0.32rem 0.65rem; font-size:0.77rem; background:#059669; color:#fff;" onclick="triggerSatelliteAction('${escapeHtml(s.id)}', 'listen')">&#128066; Listen (5s)</button>
               </div>
               <div style="display:flex; align-items:center; gap:0.5rem;">
                 <span style="font-size:0.78rem; color:var(--text-muted); width:54px;">Vol ${volPct}%</span>
@@ -3202,20 +3190,9 @@
               </div>
               <div style="display:flex; gap:0.45rem; justify-content:space-between; align-items:center; margin-top:0.1rem; flex-wrap:wrap;">
                 <input class="text-input" style="padding:0.35rem 0.55rem; font-size:0.8rem; flex:1; min-width:110px;" value="${escapeHtml(s.room)}" onchange="updateSatelliteConfig('${escapeHtml(s.id)}', { room: this.value })" placeholder="Room name" />
-                <select class="select-input" style="padding:0.35rem 0.5rem; font-size:0.77rem;" onchange="updateSatelliteConfig('${escapeHtml(s.id)}', { wakeMode: this.value })">
-                  <option value="button" ${wakeMode === 'button' ? 'selected' : ''}>Wake: Button Only</option>
-                  <option value="clap" ${wakeMode === 'clap' ? 'selected' : ''}>Wake: Double-Clap</option>
-                  <option value="vad" ${wakeMode === 'vad' ? 'selected' : ''}>Wake: Hands-Free Voice</option>
-                </select>
                 <select class="select-input" style="padding:0.35rem 0.5rem; font-size:0.77rem;" onchange="updateSatelliteConfig('${escapeHtml(s.id)}', { outputMode: this.value })">
                   <option value="satellite" ${s.outputMode !== 'house_speakers' ? 'selected' : ''}>Reply: Satellite Speaker</option>
                   <option value="house_speakers" ${s.outputMode === 'house_speakers' ? 'selected' : ''}>Reply: House Speakers</option>
-                </select>
-                <select class="select-input" style="padding:0.35rem 0.5rem; font-size:0.77rem;" onchange="updateSatelliteConfig('${escapeHtml(s.id)}', { ledPin: Number(this.value) })">
-                  <option value="99" ${ledPin === 99 ? 'selected' : ''}>LED: Auto (48+38)</option>
-                  <option value="48" ${ledPin === 48 ? 'selected' : ''}>LED: GPIO 48</option>
-                  <option value="38" ${ledPin === 38 ? 'selected' : ''}>LED: GPIO 38</option>
-                  <option value="0" ${ledPin === 0 ? 'selected' : ''}>LED: Off (Night)</option>
                 </select>
                 <button class="btn-send" style="padding:0.35rem 0.6rem; font-size:0.76rem; background:rgba(239,68,68,0.2); color:#fca5a5;" onclick="deleteSatellite('${escapeHtml(s.id)}')">Remove</button>
               </div>
@@ -3225,6 +3202,21 @@
       } catch (e) {
         console.warn('fetchSatellites error:', e);
       }
+    }
+
+    async function triggerIntercomListen() {
+      await ensureCockpitAudioCtx();
+      const sel = document.getElementById('sat-broadcast-target');
+      let targetId = sel ? sel.value : 'all';
+      if (targetId === 'all' && sel && sel.options.length > 1) {
+        targetId = sel.options[1].value;
+      }
+      if (!targetId || targetId === 'all') {
+        const ist = document.getElementById('intercom-status-msg');
+        if (ist) ist.textContent = 'No ESP32 satellite online yet.';
+        return;
+      }
+      await triggerSatelliteAction(targetId, 'listen');
     }
 
     async function triggerSatelliteAction(id, action) {
