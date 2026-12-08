@@ -69,7 +69,7 @@ const char* DEFAULT_ROOM    = "Living Room";
 
 #define BOOT_BTN  0
 
-static const char*    FIRMWARE_VER     = "4.1-pro";
+static const char*    FIRMWARE_VER     = "4.2-clean";
 static const uint32_t MIC_SAMPLE_RATE  = 16000;
 static const int      MAX_RECORD_SEC   = 8;
 static const size_t   MAX_PCM_SAMPLES  = MIC_SAMPLE_RATE * MAX_RECORD_SEC;
@@ -95,11 +95,11 @@ uint8_t* livePingBuf[2] = { nullptr, nullptr };
 // Live Synced State (persisted in NVS)
 String satelliteId      = "neptune-sat";
 String satelliteRoom    = DEFAULT_ROOM;
-float  speakerVolume    = 0.70f;
+float  speakerVolume    = 0.58f;
 bool   isMuted          = false;
 bool   followupEnabled  = true;
 String wakeMode         = "button"; // "button" | "clap" | "vad"
-int    activeLedPin     = 48;       // 48 (v1.0), 38 (v1.1), or 0 (Off / Night)
+int    activeLedPin     = 99;       // 99 = Auto Both (48+38), 48 (v1.0), 38 (v1.1), or 0 (Off)
 
 // DSP Stereo Auto-Channel (L/R) + High-Pass DC-Blocker & Adaptive Noise Floor
 float dcPrevX[2]      = { 0.0f, 0.0f };
@@ -125,31 +125,61 @@ void IRAM_ATTR onBootBtnISR() {
   bootBtnIrq = true;
 }
 
-// --------------------- Configurable WS2812 RGB LED (GPIO 48 / 38 / Off) ---------------------
+// --------------------- Dual-Pin RMT WS2812 RGB LED (Drives GPIO 48 & GPIO 38 Cleanly) ---------------------
 uint8_t lastLedR = 0, lastLedG = 0, lastLedB = 0;
+bool rmt48Ready = false;
+bool rmt38Ready = false;
+
+void initStatusLeds() {
+  rmt48Ready = rmtInit(48, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_1, 10000000);
+  rmt38Ready = rmtInit(38, RMT_TX_MODE, RMT_MEM_NUM_BLOCKS_1, 10000000);
+  Serial.printf("[LED] RMT init: GPIO48=%s GPIO38=%s\n", rmt48Ready ? "OK" : "FAIL", rmt38Ready ? "OK" : "FAIL");
+}
+
+void writeWs2812Pin(uint8_t pin, bool ready, uint8_t r, uint8_t g, uint8_t b) {
+  if (!ready) return;
+  rmt_data_t ledData[24];
+  uint8_t grb[3] = { g, r, b };
+  int idx = 0;
+  for (int c = 0; c < 3; c++) {
+    for (int bit = 7; bit >= 0; bit--) {
+      if (grb[c] & (1 << bit)) {
+        ledData[idx].level0 = 1; ledData[idx].duration0 = 8;
+        ledData[idx].level1 = 0; ledData[idx].duration1 = 4;
+      } else {
+        ledData[idx].level0 = 1; ledData[idx].duration0 = 4;
+        ledData[idx].level1 = 0; ledData[idx].duration1 = 8;
+      }
+      idx++;
+    }
+  }
+  rmtWrite(pin, ledData, 24, RMT_WAIT_FOR_EVER);
+}
 
 void setStatusLed(uint8_t r, uint8_t g, uint8_t b) {
   lastLedR = r; lastLedG = g; lastLedB = b;
-  if (activeLedPin == 0) return;
-  neopixelWrite(activeLedPin, r, g, b);
+  if (activeLedPin == 0) {
+    writeWs2812Pin(48, rmt48Ready, 0, 0, 0);
+    writeWs2812Pin(38, rmt38Ready, 0, 0, 0);
+    return;
+  }
+  if (activeLedPin == 99 || activeLedPin == 48) writeWs2812Pin(48, rmt48Ready, r, g, b);
+  if (activeLedPin == 99 || activeLedPin == 38) writeWs2812Pin(38, rmt38Ready, r, g, b);
 }
 
 void applyLedPinChange(int newPin) {
   if (newPin == activeLedPin) return;
-  if (activeLedPin == 48 || activeLedPin == 38) {
-    neopixelWrite(activeLedPin, 0, 0, 0);
-  }
+  writeWs2812Pin(48, rmt48Ready, 0, 0, 0);
+  writeWs2812Pin(38, rmt38Ready, 0, 0, 0);
   activeLedPin = newPin;
-  if (activeLedPin == 48 || activeLedPin == 38) {
-    neopixelWrite(activeLedPin, lastLedR, lastLedG, lastLedB);
-  }
+  setStatusLed(lastLedR, lastLedG, lastLedB);
 }
 
 void updateIdleLed() {
   if (isMuted) {
-    setStatusLed(28, 0, 0); // Soft Red = Muted / Privacy
+    setStatusLed(65, 0, 0); // Red = Muted / Privacy
   } else {
-    setStatusLed(0, 22, 0); // Soft Green = Ready
+    setStatusLed(0, 55, 0); // Green = Ready
   }
 }
 
@@ -163,6 +193,9 @@ void beginSpeaker(uint32_t rate) {
   i2sSpk.begin(I2S_MODE_STD, rate, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_MONO);
   speakerActive  = true;
   currentSpkRate = rate;
+  // Smooth wake-from-shutdown silent pre-fill prevents MAX98357A turn-on pop
+  int16_t zeros[256] = {0};
+  i2sSpk.write((uint8_t*)zeros, sizeof(zeros));
 }
 
 void stopSpeaker() {
@@ -263,14 +296,19 @@ bool playWavFromMemory(const uint8_t* wav, size_t len, bool allowBargeIn = true)
 
   Serial.printf("[SPK] Playing WAV (%u Hz, %u bytes, vol=%.0f%%)...\n",
                 sampleRate, (unsigned)dataSize, speakerVolume * 100.0f);
-  setStatusLed(0, 28, 34); // Cyan = Speaking
+  setStatusLed(0, 55, 70); // Cyan = Speaking
   beginSpeaker(sampleRate);
   bootBtnIrq = false;
 
-  const size_t chunkSamples = 512;
+  const size_t chunkSamples = 1024;
   int16_t outBuf[chunkSamples];
   const int16_t* pcm = (const int16_t*)(wav + dataOffset);
   size_t totalSamples = dataSize / sizeof(int16_t);
+
+  // 150 Hz Bass-Cut High-Pass + 3.3V Soft-Knee Limiter for crisp, distortion-free speech on 3.3V MAX98357A
+  float spkPrevX = 0.0f;
+  float spkPrevY = 0.0f;
+  const float hpPole = (sampleRate >= 22050) ? 0.958f : 0.942f;
 
   bool interrupted = false;
   size_t idx = 0;
@@ -284,7 +322,20 @@ bool playWavFromMemory(const uint8_t* wav, size_t len, bool allowBargeIn = true)
     }
     size_t n = min(chunkSamples, totalSamples - idx);
     for (size_t i = 0; i < n; i++) {
-      outBuf[i] = (int16_t)(pcm[idx + i] * speakerVolume);
+      float x = (float)pcm[idx + i];
+      float y = x - spkPrevX + hpPole * spkPrevY;
+      spkPrevX = x;
+      spkPrevY = y;
+
+      float scaled = y * speakerVolume;
+      // Smooth 3.3V headroom soft-knee limiter prevents Class-D rail crackle
+      float absS = fabsf(scaled);
+      if (absS > 14000.0f) {
+        float excess = absS - 14000.0f;
+        float compressed = 14000.0f + (8000.0f * excess) / (8000.0f + excess);
+        scaled = (scaled >= 0.0f) ? compressed : -compressed;
+      }
+      outBuf[i] = (int16_t)constrain((int32_t)scaled, -22500, 22500);
     }
     i2sSpk.write((uint8_t*)outBuf, n * sizeof(int16_t));
     idx += n;
@@ -294,25 +345,8 @@ bool playWavFromMemory(const uint8_t* wav, size_t len, bool allowBargeIn = true)
   return interrupted;
 }
 
-// --------------------- INMP441 Stereo Auto-Channel DSP Engine ---------------------
-// Reads BOTH Left & Right I2S slots so INMP441 works whether L/R is wired to GND, 3.3V, or floating!
-// Uses >> 11 (+18 dB more precision than >> 14) + zero-jump DC blocker.
-inline int16_t dspFilterChan(int32_t raw32, int ch) {
-  float x = (float)(raw32 >> 11);
-  if (!dcPrimed[ch]) {
-    dcPrevX[ch] = x;
-    dcPrevY[ch] = 0.0f;
-    dcPrimed[ch] = true;
-    return 0;
-  }
-  float y = x - dcPrevX[ch] + 0.992f * dcPrevY[ch];
-  dcPrevX[ch] = x;
-  dcPrevY[ch] = y;
-  if (y > 32767.0f) y = 32767.0f;
-  else if (y < -32768.0f) y = -32768.0f;
-  return (int16_t)y;
-}
-
+// --------------------- INMP441 Natural Studio Mic Engine (Zero Clipping, Zero Over-Boost) ---------------------
+// Uses >> 13 (clean un-clipped 16-bit headroom) + instant block-mean DC removal (zero t=0s ramp!).
 size_t readMicMonoDsp(int16_t* monoOut, size_t maxMonoFrames, int32_t* outPeak = nullptr, int32_t* outMaxStep = nullptr) {
   int32_t stereoRaw[512]; // 256 stereo frames (L, R)
   size_t framesToRead = min(maxMonoFrames, (size_t)256);
@@ -320,14 +354,33 @@ size_t readMicMonoDsp(int16_t* monoOut, size_t maxMonoFrames, int32_t* outPeak =
   size_t frames = br / (2 * sizeof(int32_t));
   if (frames == 0) return 0;
 
+  int32_t rawL[256];
+  int32_t rawR[256];
+  int64_t sumL = 0, sumR = 0;
+  for (size_t i = 0; i < frames; i++) {
+    rawL[i] = stereoRaw[2 * i] >> 13;
+    rawR[i] = stereoRaw[2 * i + 1] >> 13;
+    sumL += rawL[i];
+    sumR += rawR[i];
+  }
+  int32_t meanL = (int32_t)(sumL / (int64_t)frames);
+  int32_t meanR = (int32_t)(sumR / (int64_t)frames);
+
+  // Track smooth DC offset so low-frequency voice fundamentals stay warm & natural
+  if (!dcPrimed[0]) { dcPrevX[0] = (float)meanL; dcPrimed[0] = true; }
+  else              { dcPrevX[0] = dcPrevX[0] * 0.90f + (float)meanL * 0.10f; }
+
+  if (!dcPrimed[1]) { dcPrevX[1] = (float)meanR; dcPrimed[1] = true; }
+  else              { dcPrevX[1] = dcPrevX[1] * 0.90f + (float)meanR * 0.10f; }
+
   int16_t tmpL[256];
   int16_t tmpR[256];
   int64_t acStepL = 0, acStepR = 0;
   int32_t maxStepL = 0, maxStepR = 0;
 
   for (size_t i = 0; i < frames; i++) {
-    tmpL[i] = dspFilterChan(stereoRaw[2 * i], 0);
-    tmpR[i] = dspFilterChan(stereoRaw[2 * i + 1], 1);
+    tmpL[i] = (int16_t)constrain(rawL[i] - (int32_t)dcPrevX[0], -32768, 32767);
+    tmpR[i] = (int16_t)constrain(rawR[i] - (int32_t)dcPrevX[1], -32768, 32767);
     if (i > 0) {
       int32_t dL = abs((int32_t)tmpL[i] - (int32_t)tmpL[i - 1]);
       int32_t dR = abs((int32_t)tmpR[i] - (int32_t)tmpR[i - 1]);
@@ -339,21 +392,21 @@ size_t readMicMonoDsp(int16_t* monoOut, size_t maxMonoFrames, int32_t* outPeak =
   }
 
   // Auto-switch to whichever slot (LEFT or RIGHT) has real AC audio modulation!
-  if (acStepR > acStepL * 2 && maxStepR > 25) {
+  if (acStepR > acStepL * 2 && maxStepR > 18) {
     if (activeMicCh != 1) {
       activeMicCh = 1;
-      Serial.println("[MIC] Auto-selected RIGHT I2S channel (L/R pin is HIGH/floating).");
+      Serial.println("[MIC] Auto-selected RIGHT I2S channel.");
     }
-  } else if (acStepL > acStepR * 2 && maxStepL > 25) {
+  } else if (acStepL > acStepR * 2 && maxStepL > 18) {
     if (activeMicCh != 0) {
       activeMicCh = 0;
-      Serial.println("[MIC] Auto-selected LEFT I2S channel (L/R pin is GND).");
+      Serial.println("[MIC] Auto-selected LEFT I2S channel.");
     }
   }
 
   const int16_t* chosen = (activeMicCh == 1) ? tmpR : tmpL;
   int32_t chosenMaxStep = (activeMicCh == 1) ? maxStepR : maxStepL;
-  if (chosenMaxStep > 25) micSignalSeen = true;
+  if (chosenMaxStep > 18) micSignalSeen = true;
 
   int32_t pk = 0;
   for (size_t i = 0; i < frames; i++) {
@@ -369,7 +422,7 @@ size_t readMicMonoDsp(int16_t* monoOut, size_t maxMonoFrames, int32_t* outPeak =
   return frames;
 }
 
-void flushMicDma(int durationMs = 110) {
+void flushMicDma(int durationMs = 130) {
   dcPrimed[0] = false;
   dcPrimed[1] = false;
   int16_t trash[256];
@@ -377,13 +430,10 @@ void flushMicDma(int durationMs = 110) {
   while (millis() - t0 < (unsigned long)durationMs) {
     (void)readMicMonoDsp(trash, 256);
   }
-  // Zero residual filter output after chime echo flush so sample #0 has ZERO DC jump!
-  dcPrevY[0] = 0.0f;
-  dcPrevY[1] = 0.0f;
 }
 
 void calibrateNoiseFloor(int durationMs = 350) {
-  flushMicDma(100);
+  flushMicDma(120);
   int16_t monoBuf[256];
   unsigned long t0 = millis();
   int64_t totalAbs = 0;
@@ -400,22 +450,21 @@ void calibrateNoiseFloor(int durationMs = 350) {
   }
   if (totalCount > 0) {
     float measured = (float)(totalAbs / totalCount);
-    noiseFloor = constrain(measured, 45.0f, 1600.0f);
+    noiseFloor = constrain(measured, 25.0f, 900.0f);
     Serial.printf("[DSP] Noise floor: %.0f | Active slot: %s | Max AC step: %d\n",
                   noiseFloor, activeMicCh == 1 ? "RIGHT" : "LEFT", (int)maxStepSeen);
   }
 }
 
-// Peak normalization (AGC) — ONLY amplifies real AC voice (never amplifies flat DC drift!)
+// Gentle, transparent level trim — NEVER boosts normal speech, NEVER distorts!
 void normalizeRecordedPcm(int16_t* pcm, size_t count) {
   if (count < 16) return;
   int32_t peak = 1;
   int32_t maxStep = 0;
   int64_t meanAcc = 0;
-  for (size_t i = 0; i < count; i++) {
-    meanAcc += pcm[i];
-  }
+  for (size_t i = 0; i < count; i++) meanAcc += pcm[i];
   int32_t mean = (int32_t)(meanAcc / (int64_t)count);
+
   for (size_t i = 0; i < count; i++) {
     int32_t centered = constrain((int32_t)pcm[i] - mean, -32768, 32767);
     pcm[i] = (int16_t)centered;
@@ -426,32 +475,32 @@ void normalizeRecordedPcm(int16_t* pcm, size_t count) {
       if (d > maxStep) maxStep = d;
     }
   }
-  if (maxStep < 40 || peak < 180 || peak >= 25000) return;
-  float gain = 25000.0f / (float)peak;
-  if (gain > 5.0f) gain = 5.0f;
+  // If voice is already >= 4500 peak, leave 100% untouched natural quality!
+  if (maxStep < 25 || peak < 140 || peak >= 4500) return;
+  float gain = min(1.85f, 9500.0f / (float)peak);
   if (gain <= 1.05f) return;
 
   for (size_t i = 0; i < count; i++) {
-    int32_t v = (int32_t)(pcm[i] * gain);
-    pcm[i] = (int16_t)constrain(v, -32768, 32767);
+    pcm[i] = (int16_t)constrain((int32_t)(pcm[i] * gain), -32768, 32767);
   }
 }
 
-// --------------------- Record Utterance (with 250ms Pre-Roll & Adaptive AC VAD) ---------------------
+// --------------------- Record Utterance (Full Sentence Hold, Zero Early Cutoff) ---------------------
 size_t recordUtterance(bool waitForVoiceFirst = false, int maxWaitMs = 0, bool forceUploadEvenIfQuiet = false) {
-  flushMicDma(110);
+  flushMicDma(130);
   int16_t* pcmOut = (int16_t*)(wavBuffer + 44);
   int16_t monoChunk[256];
   size_t samplesCaptured = 0;
 
-  const int speechTriggerThresh   = max(340, (int)(noiseFloor * 2.5f));
-  const int silenceContinueThresh = max(190, (int)(noiseFloor * 1.65f));
+  const int speechTriggerThresh   = max(220, (int)(noiseFloor * 2.8f));
+  const int silenceContinueThresh = max(130, (int)(noiseFloor * 1.75f));
 
   if (waitForVoiceFirst) {
-    setStatusLed(0, 18, 36); // Teal-Blue = Follow-up window open
+    setStatusLed(0, 35, 65); // Teal-Blue = Follow-up window open
     size_t ringWrite = 0;
     size_t ringFilled = 0;
     bool heardSpeech = false;
+    int voicedFrames = 0;
     unsigned long waitStart = millis();
 
     while (millis() - waitStart < (unsigned long)maxWaitMs) {
@@ -474,15 +523,20 @@ size_t recordUtterance(bool waitForVoiceFirst = false, int maxWaitMs = 0, bool f
         }
       }
 
-      if ((int)(sumAbs / n) > speechTriggerThresh && maxStep > 55) {
-        heardSpeech = true;
-        if (prerollRing && ringFilled > 0) {
-          size_t startIdx = (ringFilled == PREROLL_SAMPLES) ? ringWrite : 0;
-          for (size_t i = 0; i < ringFilled && samplesCaptured < MAX_PCM_SAMPLES; i++) {
-            pcmOut[samplesCaptured++] = prerollRing[(startIdx + i) % PREROLL_SAMPLES];
+      if ((int)(sumAbs / n) > speechTriggerThresh && maxStep > 30) {
+        voicedFrames++;
+        if (voicedFrames >= 3) {
+          heardSpeech = true;
+          if (prerollRing && ringFilled > 0) {
+            size_t startIdx = (ringFilled == PREROLL_SAMPLES) ? ringWrite : 0;
+            for (size_t i = 0; i < ringFilled && samplesCaptured < MAX_PCM_SAMPLES; i++) {
+              pcmOut[samplesCaptured++] = prerollRing[(startIdx + i) % PREROLL_SAMPLES];
+            }
           }
+          break;
         }
-        break;
+      } else {
+        voicedFrames = 0;
       }
     }
     if (!heardSpeech) return 0;
@@ -491,8 +545,9 @@ size_t recordUtterance(bool waitForVoiceFirst = false, int maxWaitMs = 0, bool f
   unsigned long startMs = millis();
   unsigned long lastVoiceMs = startMs;
   bool everHeardSpeech = waitForVoiceFirst;
+  int voicedFrames = 0;
   int32_t highestPeak = 0;
-  setStatusLed(0, 0, 44); // Blue = Recording
+  setStatusLed(0, 0, 75); // Bright Blue = Listening
   Serial.printf("[MIC] Listening on %s slot (nf=%.0f, trig=%d)...\n",
                 activeMicCh == 1 ? "RIGHT" : "LEFT", noiseFloor, speechTriggerThresh);
 
@@ -509,23 +564,29 @@ size_t recordUtterance(bool waitForVoiceFirst = false, int maxWaitMs = 0, bool f
     }
 
     int avgLevel = (int)(sumAbs / n);
-    if (avgLevel > speechTriggerThresh && maxStep > 45) {
-      everHeardSpeech = true;
-    }
-    if (avgLevel > silenceContinueThresh && maxStep > 30) {
+    // Require 4 consecutive voiced frames (~64ms) so a single click never triggers early cutoff!
+    if (avgLevel > speechTriggerThresh && maxStep > 25) {
+      voicedFrames++;
       lastVoiceMs = millis();
+      if (voicedFrames >= 4) everHeardSpeech = true;
+    } else {
+      if (voicedFrames > 0) voicedFrames--;
+      if (avgLevel > silenceContinueThresh && maxStep > 18) {
+        lastVoiceMs = millis();
+      }
     }
 
     unsigned long elapsed = millis() - startMs;
-    if (everHeardSpeech && elapsed > 800 && (millis() - lastVoiceMs) > 1000) {
+    // Wait a full 1.45s of silence after speech so pauses between words are NEVER cut off!
+    if (everHeardSpeech && elapsed > 1200 && (millis() - lastVoiceMs) > 1450) {
       break;
     }
-    if (!everHeardSpeech && elapsed > 4200) {
+    if (!everHeardSpeech && elapsed > 5500) {
       if (forceUploadEvenIfQuiet) {
         Serial.printf("[MIC] Quiet room note finished (peak=%d).\n", (int)highestPeak);
         break;
       }
-      Serial.printf("[MIC] No voice modulation heard (peak=%d). Check INMP441 if you spoke!\n", (int)highestPeak);
+      Serial.printf("[MIC] No voice heard in 5.5s (peak=%d).\n", (int)highestPeak);
       return 0;
     }
   }
@@ -594,7 +655,7 @@ void saveSettingsIfChanged(const String& newRoom, float newVol, bool newMute, co
     prefs.putBool("follow", followupEnabled);
     dirty = true;
   }
-  if ((newLed == 48 || newLed == 38 || newLed == 0) && newLed != activeLedPin) {
+  if ((newLed == 99 || newLed == 48 || newLed == 38 || newLed == 0) && newLed != activeLedPin) {
     applyLedPinChange(newLed);
     prefs.putInt("led", activeLedPin);
     dirty = true;
@@ -691,8 +752,7 @@ void liveMicProducerTask(void* param) {
       size_t need = min((size_t)256, LIVE_CHUNK_SAMPS - captured);
       size_t n = readMicMonoDsp(monoChunk, need);
       for (size_t i = 0; i < n && captured < LIVE_CHUNK_SAMPS; i++) {
-        int32_t v = (int32_t)(monoChunk[i] * 1.8f);
-        pcmOut[captured++] = (int16_t)constrain(v, -32768, 32767);
+        pcmOut[captured++] = monoChunk[i]; // Natural 1.0x un-boosted room audio
       }
     }
     if (!liveCaptureRunning) break;
@@ -1027,11 +1087,11 @@ void setup() {
   // Load persisted settings from NVS
   prefs.begin("neptune", false);
   satelliteRoom   = prefs.getString("room", DEFAULT_ROOM);
-  speakerVolume   = prefs.getFloat("vol", 0.70f);
+  speakerVolume   = prefs.getFloat("vol", 0.58f);
   isMuted         = prefs.getBool("mute", false);
   wakeMode        = prefs.getString("wake", "button");
   followupEnabled = prefs.getBool("follow", true);
-  activeLedPin    = prefs.getInt("led", 48);
+  activeLedPin    = prefs.getInt("led", 99);
 
   pinMode(BOOT_BTN, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(BOOT_BTN), onBootBtnISR, FALLING);
@@ -1041,7 +1101,8 @@ void setup() {
   pinMode(SPK_LRC,  OUTPUT); digitalWrite(SPK_LRC,  LOW);
   pinMode(SPK_DIN,  OUTPUT); digitalWrite(SPK_DIN,  LOW);
 
-  setStatusLed(32, 22, 0); // Amber = Booting
+  initStatusLeds();
+  setStatusLed(60, 40, 0); // Amber = Booting
 
   wavBuffer      = (uint8_t*)ps_malloc(MAX_WAV_BYTES);
   respBuffer     = (uint8_t*)ps_malloc(MAX_RESP_BYTES);

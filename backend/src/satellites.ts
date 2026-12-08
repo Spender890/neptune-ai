@@ -13,7 +13,7 @@ export interface SatelliteConfig {
   outputMode: 'house_speakers' | 'satellite';
   wakeMode: SatelliteWakeMode;
   followup: boolean;
-  ledPin: 48 | 38 | 0; // 48 = DevKitC v1.0, 38 = DevKitC v1.1, 0 = LED off (Night Mode)
+  ledPin: 99 | 48 | 38 | 0; // 99 = Auto Both (48+38), 48 = v1.0, 38 = v1.1, 0 = Off
 }
 
 export interface SatelliteState extends SatelliteConfig {
@@ -92,10 +92,11 @@ export class SatelliteManager {
     return 'button';
   }
 
-  private normalizeLedPin(val: unknown): 48 | 38 | 0 {
+  private normalizeLedPin(val: unknown): 99 | 48 | 38 | 0 {
+    if (val === 48 || val === '48') return 48;
     if (val === 38 || val === '38') return 38;
     if (val === 0 || val === '0') return 0;
-    return 48;
+    return 99;
   }
 
   private loadConfigs(): void {
@@ -217,7 +218,7 @@ export class SatelliteManager {
         outputMode: 'satellite',
         wakeMode: 'button',
         followup: true,
-        ledPin: 48,
+        ledPin: 99,
       };
       this.configs.set(cleanId, cfg);
       this.saveConfigs();

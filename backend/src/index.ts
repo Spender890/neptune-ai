@@ -718,7 +718,7 @@ export function registerRoutes(fastify: FastifyInstance, engine: NeptuneEngine):
           outputMode?: 'house_speakers' | 'satellite';
           wakeMode?: 'button' | 'clap' | 'vad';
           followup?: boolean;
-          ledPin?: 48 | 38 | 0;
+          ledPin?: 99 | 48 | 38 | 0;
         };
       }>,
       reply: FastifyReply
