@@ -50,9 +50,9 @@ const int   CLAP_PEAK_THRESH  = 4200;  // Lower (e.g. 2800) if claps aren't dete
 const bool  HANDS_FREE_VAD    = false; // true = loud voice triggers mic + BOOT button
 const bool  FOLLOWUP_ENABLED  = true;  // true = listen 4.5s after reply for follow-up
 const int   FOLLOWUP_WAIT_MS  = 4500;  // How long to wait for follow-up speech
-const int   VAD_START_THRESH  = 1800;  // Mic level to trigger hands-free / follow-up speech
-const int   VAD_SILENCE_THRESH = 650;  // Mic level considered silence
-const int   SILENCE_STOP_MS   = 800;   // Stop recording 0.8s after you finish speaking (faster!)
+const int   VAD_START_THRESH  = 900;   // Mic level to trigger hands-free / follow-up speech
+const int   VAD_SILENCE_THRESH = 220;  // Mic level considered silence (low enough for normal room voice)
+const int   SILENCE_STOP_MS   = 1000;  // Stop recording 1.0s after you finish speaking
 const int   MAX_RECORD_SEC    = 7;     // Max utterance length in seconds
 const int   POLL_INTERVAL_MS  = 1200;  // Check for intercom / broadcasts every 1.2s
 // ==============================================================
@@ -283,9 +283,13 @@ size_t recordUtterance(bool waitForVoiceFirst = false, int maxWaitMs = 0) {
     size_t n = bytesRead / sizeof(int32_t);
     if (n == 0) continue;
 
+    int64_t sum = 0;
+    for (size_t i = 0; i < n; i++) sum += (rxBuf[i] >> 13);
+    int32_t mean = (int32_t)(sum / (int64_t)n);
+
     int64_t sumAbs = 0;
     for (size_t i = 0; i < n && samplesCaptured < MAX_PCM_SAMPLES; i++) {
-      int32_t s = constrain(rxBuf[i] >> 14, -32768, 32767);
+      int32_t s = constrain((rxBuf[i] >> 13) - mean, -32768, 32767);
       pcmOut[samplesCaptured++] = (int16_t)s;
       sumAbs += abs(s);
     }
@@ -295,7 +299,8 @@ size_t recordUtterance(bool waitForVoiceFirst = false, int maxWaitMs = 0) {
       lastVoiceMs = millis();
     }
 
-    if (millis() - startMs > 800 && (millis() - lastVoiceMs) > (unsigned long)SILENCE_STOP_MS) {
+    // Wait at least 2.2s before allowing silence-stop so you have time to start speaking
+    if (millis() - startMs > 2200 && (millis() - lastVoiceMs) > (unsigned long)SILENCE_STOP_MS) {
       break;
     }
   }
