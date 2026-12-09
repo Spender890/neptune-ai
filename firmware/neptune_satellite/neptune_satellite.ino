@@ -45,6 +45,8 @@ const char* NEPTUNE_API_KEY   = ""; // Leave empty if not set in /opt/neptune/.e
 const char* SATELLITE_ROOM    = "Living Room";
 
 // Trigger & Conversation Settings
+const bool  CLAP_TO_WAKE      = true;  // true = double-clap wakes Neptune (plus BOOT button)
+const int   CLAP_PEAK_THRESH  = 4200;  // Lower (e.g. 2800) if claps aren't detected; raise (e.g. 6000) if too sensitive
 const bool  HANDS_FREE_VAD    = false; // true = loud voice triggers mic + BOOT button
 const bool  FOLLOWUP_ENABLED  = true;  // true = listen 4.5s after reply for follow-up
 const int   FOLLOWUP_WAIT_MS  = 4500;  // How long to wait for follow-up speech
@@ -67,7 +69,7 @@ const int   POLL_INTERVAL_MS  = 1200;  // Check for intercom / broadcasts every 
 #define BOOT_BTN  0
 #define RGB_PIN   48
 
-static const char*    FIRMWARE_VER    = "2.1-fast";
+static const char*    FIRMWARE_VER    = "2.2-clap";
 static const uint32_t MIC_SAMPLE_RATE = 16000;
 static const size_t   MAX_PCM_SAMPLES = MIC_SAMPLE_RATE * MAX_RECORD_SEC;
 static const size_t   MAX_WAV_BYTES   = 44 + (MAX_PCM_SAMPLES * sizeof(int16_t));
@@ -83,7 +85,9 @@ uint8_t* respBuffer = nullptr;
 String satelliteId  = "neptune-sat";
 float  speakerVolume = 0.75f;
 bool   isMuted       = false;
-unsigned long lastPollMs = 0;
+unsigned long lastPollMs  = 0;
+unsigned long firstClapMs = 0;
+unsigned long lastClapMs  = 0;
 
 // --------------------- Status RGB LED ---------------------
 void setStatusLed(uint8_t r, uint8_t g, uint8_t b) {
@@ -578,7 +582,7 @@ void setup() {
   playBootChime();
   pollNeptuneHub(); // Register immediately in Cockpit!
   setStatusLed(0, 28, 0); // Green = Ready
-  Serial.println("[READY] Press BOOT to talk! Follow-up mode & Cockpit push audio active.");
+  Serial.println("[READY] Double-clap or press BOOT to talk!");
 }
 
 void loop() {
@@ -600,24 +604,54 @@ void loop() {
     }
   }
 
-  // 2. Optional Hands-Free VAD Trigger
-  if (!triggered && HANDS_FREE_VAD) {
+  // 2. Double-Clap or Hands-Free VAD Trigger
+  if (!triggered && (CLAP_TO_WAKE || HANDS_FREE_VAD)) {
     int32_t rxBuf[256];
     size_t bytesRead = i2sMic.readBytes((char*)rxBuf, sizeof(rxBuf));
     size_t n = bytesRead / sizeof(int32_t);
     if (n > 0) {
+      int64_t sum = 0;
+      for (size_t i = 0; i < n; i++) sum += (rxBuf[i] >> 14);
+      int32_t mean = (int32_t)(sum / (int64_t)n);
+
       int64_t sumAbs = 0;
+      int32_t peak = 0;
       for (size_t i = 0; i < n; i++) {
-        int32_t s = constrain(rxBuf[i] >> 14, -32768, 32767);
-        sumAbs += abs(s);
+        int32_t s = constrain((rxBuf[i] >> 14) - mean, -32768, 32767);
+        int32_t a = abs(s);
+        sumAbs += a;
+        if (a > peak) peak = a;
       }
-      if ((int)(sumAbs / n) > VAD_START_THRESH) {
+      int avg = (int)(sumAbs / (int64_t)n);
+
+      if (CLAP_TO_WAKE) {
+        unsigned long now = millis();
+        // Reset first clap if window expired (> 750ms)
+        if (firstClapMs > 0 && (now - firstClapMs) > 750) {
+          firstClapMs = 0;
+        }
+        // Sharp clap: high peak + crest factor (peak > 3x avg) + 140ms debounce
+        if (peak > CLAP_PEAK_THRESH && peak > (avg * 3) && (now - lastClapMs) > 140) {
+          lastClapMs = now;
+          if (firstClapMs == 0) {
+            firstClapMs = now;
+            Serial.printf("[CLAP] #1 detected (peak=%d)\n", (int)peak);
+          } else if ((now - firstClapMs) >= 160 && (now - firstClapMs) <= 750) {
+            firstClapMs = 0;
+            Serial.printf("[WAKE] Double-clap detected (peak=%d)!\n", (int)peak);
+            triggered = true;
+          }
+        }
+      }
+
+      if (!triggered && HANDS_FREE_VAD && avg > VAD_START_THRESH) {
         triggered = true;
       }
     }
   }
 
   if (triggered) {
+    firstClapMs = 0;
     runVoiceInteraction();
     return;
   }
@@ -628,5 +662,5 @@ void loop() {
     pollNeptuneHub();
   }
 
-  delay(20);
+  delay(CLAP_TO_WAKE ? 5 : 20);
 }
