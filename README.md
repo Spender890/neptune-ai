@@ -9,15 +9,15 @@
 
 **Neptune-AI** is a self-hosted, edge-native home operating intelligence engineered for privacy-first smart home control, low-latency voice interaction, full-duplex SIP telephony, multi-room audio, and smart media orchestration. 
 
-Built entirely to run on on-premise hardware without commercial cloud APIs or proprietary voice satellites, Neptune-AI pairs a deterministic sub-10ms **FastPath** intent router with a local small language model (**Qwen 2.5 3B**) for natural language reasoning. It bridges Home Assistant, an Asterisk PBX phone exchange, LG webOS smart TVs, Jellyfin media streaming, and whole-house amplifier hardware into a unified, responsive private assistant.
+Built entirely to run on on-premise hardware without commercial cloud APIs, Neptune-AI pairs a deterministic sub-10ms **FastPath** intent router and **NeptuneBrain** (Wikipedia, Open-Meteo weather, timers, lists, Quran & Islamic Radio) with a local small language model (**Ollama `qwen2.5:1.5b`** with multi-turn memory) for natural language reasoning. It bridges Home Assistant, custom **ESP32-S3 Voice Satellites**, an Asterisk PBX phone exchange, **MediaPipe Vision** hand-sign door access, LG webOS smart TVs, Jellyfin media streaming, and whole-house amplifier hardware into a unified, responsive private assistant.
 
 ---
 
 > [!NOTE]
-> **30-Second Overview (`v0.1.0`)**
-> - **What it is:** A 100% local, privacy-first home automation, entertainment, reminder, and SIP telephone AI assistant orchestrating Home Assistant, Jellyfin, Ollama (`qwen2.5:3b`), Wyoming Whisper/Piper, and Asterisk 20.
-> - **Why it differs:** Sub-millisecond deterministic `FastPathRouter` handles lights, climate, TV control, timers, locks, and intercom calls *before* touching the CPU-bound LLM — and isolates dangerous lock/cover actions behind `PermissionsGateway` confirmation flags.
-> - **Supported hardware:** Tested architecture targets x86-64 Linux hosts (e.g., Debian 12 VM on Proxmox VE with AVX2 CPU for `faster-whisper` and Ollama); minimum ~8 GB RAM for the AI VM + Home Assistant on your LAN. No GPU required.
+> **30-Second Overview (`v1.0.0`)**
+> - **What it is:** A 100% local, privacy-first home automation, ESP32-S3 voice satellite hub, room intercom, entertainment, reminder, vision door-access, and SIP telephone AI assistant orchestrating Home Assistant, Jellyfin, Ollama (`qwen2.5:1.5b`), Wyoming Whisper/Piper (`en_US-ryan-high`), MediaPipe Vision, and Asterisk 20.
+> - **Why it differs:** Sub-millisecond deterministic `FastPathRouter` handles lights, climate, TV control, timers, locks, Quran/Radio, and intercom calls *before* touching the CPU-bound LLM — with smart output routing (ESP32 speaker for normal Q&A; House Speakers for Quran, Radio, Announcements, finished timers, or *"on house speakers"*).
+> - **Supported hardware:** Tested on x86-64 Linux hosts (Debian 12 VM on Proxmox VE, 6 vCPUs / 6–8 GB RAM, no GPU required) + **ESP32-S3 N16R8** voice satellites (`INMP441` + `MAX98357A`). Also includes **AdhanBox** (`adhanbox/`) for standalone Raspberry Pi prayer-time playback.
 > - **What works vs. planned:** See the [Feature Status Table](#feature-status) below before deploying.
 > - **Get started / Help:** Follow [INSTALLATION.md](./INSTALLATION.md) (Standalone Docker Compose or Proxmox VE), run tests via [CONTRIBUTING.md](./CONTRIBUTING.md), or ask questions in [GitHub Discussions](https://github.com/Spender890/neptune-ai/discussions).
 
@@ -26,16 +26,17 @@ Built entirely to run on on-premise hardware without commercial cloud APIs or pr
 
 | Subsystem / Feature | Status | Verification & Scope |
 | :--- | :--- | :--- |
-| **Deterministic FastPath Router** (`lights`, `switches`, `climate`, `TV`, `timers`, `locks/covers`) | **Tested** | 7 FastPath unit tests pass (`backend/test/neptune.test.ts`; 17 backend tests total across 8 suites); local CPU microbenchmark verified (`scripts/benchmark-fastpath.ts`) |
-| **Permissions Gateway & Consequential Entity Guard** | **Tested** | Unit-verified strict regex validation, explicit wildcard matching, and `consequential_entities` confirmation gating |
-| **Backend API & Auth Middleware** (`Fastify`) | **Tested** | Route registration, input bounds, and optional `NEPTUNE_API_KEY` verification tested with mock Fastify & HTTP doubles; live container startup awaits Linux CI/Docker run |
-| **Home Assistant, Jellyfin & Ollama HTTP Clients** | **Tested** | Verified against mock `http`/`https` responders and timeout paths; live LAN device execution unverified in offline audit |
-| **Reminders & Agenda Daemon** | **Tested** | Atomic JSON persistence and sanitized Asterisk `.call` file generation tested locally; physical speaker/TV playback requires live LAN stack |
-| **Asterisk PJSIP Dialplan & Python AGI Voice Bridge** | **Tested** | AGI parsing, word-boundary hangup detection, `.call` sanitization, and `StdlibWyomingClient` STT/TTS framing unit-tested; live SIP call audio unverified offline |
-| **LG webOS TV Integration & ARC Audio Routing** | **Experimental** | Wired via HA `webostv` + Jellyfin `/Sessions`; physical TV verification depends on local LG hardware & pairing |
-| **Web Cockpit Static UI** (`frontend/dist/index.html`) | **Experimental** | Text command dispatch and HTML-escaped reminder management implemented; Push-to-Talk mic button is a **Planned** stub (no live Web Audio upload route yet) |
-| **Interactive Web Confirmation Flow** (`/api/confirm`) | **Planned** | Consequential lock/cover actions are blocked (`requires_confirmation: true`); two-step confirmation approval endpoint & modal planned for `v0.2.0` |
-| **Persistent SQLite Audit Logging** | **Planned** | Currently outputs console/structured stdout logs; persistent SQLite audit log planned for `v0.2.0` |
+| **Deterministic FastPath Router & NeptuneBrain** (`lights`, `climate`, `TV`, `timers`, `locks`, `weather`, `Quran/Radio`) | **Live / Tested** | FastPath + NeptuneBrain running live on Proxmox VM; unit tests & CPU microbenchmark verified |
+| **Hybrid Local LLM (`Ollama qwen2.5:1.5b`)** | **Live / Tested** | 3-turn conversation memory, 24h keep-alive, markdown-stripped voice replies synced to `/display.html` |
+| **ESP32-S3 Voice Satellites & Fast Binary Voice API** | **Live / Tested** | Raw WAV in → raw Piper `en_US-ryan-high` WAV out (`POST /api/voice/satellite`); `v2.2-clap` Arduino firmware (BOOT + Double-Clap + Follow-Up) & ESPHome `micro_wake_word` YAML (`firmware/esphome/neptune-satellite.yaml`) |
+| **Two-Way Room Intercom & Broadcasts** | **Live / Tested** | Talk to Room (Cockpit → ESP32 or House Speakers) + Listen to Room (5s ESP32 mic → Cockpit player) + Whole-House Piper broadcasts |
+| **Web Cockpit, Wall Display & Floor Map** | **Live / Tested** | Multi-page Cockpit (`frontend/dist/index.html`), synced Wall Display (`display.html`), and interactive Floor Map (`map.html`) with page-aware polling |
+| **MediaPipe Vision Smart Door Access** (`vision/app.py`) | **Live / Tested** | 3-stage hand-sign passcode verification with async unlock/snapshot dispatch and lockout protection |
+| **Permissions Gateway & Auth Middleware** (`Fastify`) | **Live / Tested** | Strict regex validation, `consequential_entities` confirmation gating, optional `NEPTUNE_API_KEY`, and constant-time `timingSafeEqual` on quick-unlock |
+| **Asterisk PJSIP Dialplan & Python AGI Voice Bridge** | **Live / Tested** | Live SIP voice loop, caller ID lookup, `.call` sanitization, and `StdlibWyomingClient` STT/TTS framing |
+| **LG webOS TV & Jellyfin Integration** | **Live / Tested** | Power, volume/mute, app launching, live playback inspection, and toast notifications via HA `webostv` + Jellyfin |
+| **AdhanBox (`adhanbox/`)** | **Ready** | Standalone lightweight Raspberry Pi Adhan scheduler + web UI for AUX-connected amplifiers |
+| **Persistent SQLite Audit Logging** | **Planned** | Currently outputs structured stdout logs; persistent SQLite audit log planned |
 
 ---
 
@@ -77,22 +78,27 @@ Commercial smart-home assistants (Amazon Alexa, Google Home, Apple Siri) introdu
 
 ## 2. Core Feature Highlights
 
-- **Dual-Path Intent Engine:** Blends compiled regex rule routing (<10ms) with local LLM function calling (Qwen 2.5 3B) for complex natural language ambiguity.
+- **Dual-Path Hybrid Intelligence:** Blends compiled regex FastPath routing (<10ms) + **NeptuneBrain** (Open-Meteo weather, Wikipedia, timers, lists, Quran & Islamic Radio) with local **Ollama (`qwen2.5:1.5b`)** 3-turn conversational fallback.
+- **Custom ESP32-S3 Voice Satellites & Two-Way Room Intercom:**
+  - **Arduino Firmware (`v2.2-clap`)**: `firmware/neptune_satellite/neptune_satellite.ino` — Push-to-Talk (`BOOT`) + Double-Clap wake, fast binary WAV voice API (`POST /api/voice/satellite`), continuous follow-up mode, and Cockpit audio-only Room Intercom (**Talk to Room** & **Listen to Room 5s**).
+  - **ESPHome Firmware (`micro_wake_word`)**: `firmware/esphome/neptune-satellite.yaml` — True hands-free on-device wake word (`okay_nabu` / `hey_jarvis`) for Home Assistant Local Assist.
+  - **Smart Output Routing**: Normal Q&A replies play on the ESP32 speaker; Quran, Radio, Broadcasts, finished timers, and explicit *"on house speakers"* requests route automatically to whole-house speakers (`VLC-Telnet`).
+- **MediaPipe Vision Smart Door Access (`vision/app.py`):** 3-stage hand-sign passcode recognition with snapshot capture, async door unlock, and lockout protection.
 - **Full-Duplex Asterisk SIP Telephony:**
   - Automated AI Receptionist: Inbound callers are greeted by name via Caller ID lookup, engaging in full conversational voice loops.
   - Proactive Outbound Messaging: Users can instruct the AI via web or voice to *"Call Desk and tell them dinner is ready"*, generating automated Asterisk call spools.
   - Intercom & Extension Dialing: Native softphone routing between mobile apps (Linphone/Zoiper) and room tablets.
 - **Smart TV & Multi-Room Audio:**
-  - LG webOS Integration: Power status, volume control, app launching (YouTube, Netflix, Jellyfin), and toast notifications.
+  - LG webOS Integration: Power status, volume/mute control, app launching (YouTube, Netflix, Jellyfin), and toast notifications.
   - Real-Time TV State Inspection: Ask *"What is playing on TV?"* to query live webOS and Jellyfin active sessions.
-  - TV Audio Output Routing: Instruct Neptune to *"Route TV audio through home speakers"*, switching webOS audio output from internal speakers to HDMI ARC / Optical whole-house amplifier.
-  - Whole-House Broadcast: High-priority audio broadcast across amplifier speakers via Home Assistant VLC-Telnet bridge.
-- **Universal Reminders & Agenda Daemon:**
-  - Origin Agnostic: Reminders created via browser or phone call are tracked in a unified store with caller metadata.
-  - Multi-Channel Synchronized Dispatch: At expiry, reminders trigger an LG TV toast, whole-house audio announcement, and a proactive SIP call to the target person's extension.
-- **Browser-First Web Cockpit:**
-  - Zero-hardware client: Responsive PWA utilizing Web Audio API for push-to-talk mic capture and HTML5 playback.
-  - Real-time telemetry, TV status cards, intercom quick-dials, and interactive reminder management.
+  - Whole-House Broadcast: High-priority Piper (`en_US-ryan-high`) audio broadcasts across amplifier speakers via Home Assistant VLC-Telnet bridge.
+- **Universal Reminders & Visual Timers:**
+  - Origin Agnostic: Reminders and timers created via Cockpit, ESP32 satellite, or phone call sync automatically to `/display.html` and announce on house speakers when finished.
+- **Multi-Screen Web Suite:**
+  - **Web Cockpit (`frontend/dist/index.html`)**: Voice Satellites & Room Intercom hub, Smart TV, Doors & Vision Access, Reminders, and Telemetry.
+  - **Wall Display (`frontend/dist/display.html`)**: Live clock, weather, active visual timers, and synced AI answer cards.
+  - **Floor Map (`frontend/dist/map.html`)**: Interactive home floor plan controls.
+- **Standalone AdhanBox (`adhanbox/`):** Lightweight Raspberry Pi Adhan scheduler with local web UI for AUX-connected amplifiers.
 
 ---
 

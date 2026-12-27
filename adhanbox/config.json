@@ -1,0 +1,16 @@
+{
+  "location_name": "Sharjah, UAE",
+  "latitude": 25.3463,
+  "longitude": 55.4209,
+  "timezone": "Asia/Dubai",
+  "calculation_method": "DUBAI",
+  "enabled_prayers": {
+    "fajr": false,
+    "dhuhr": true,
+    "asr": true,
+    "maghrib": true,
+    "isha": true
+  },
+  "active_adhan": "6f509ec934a4.mp3",
+  "volume": 9
+}

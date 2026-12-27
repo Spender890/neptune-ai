@@ -1,0 +1,1731 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0B0D11" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="AdhanBox" />
+  <meta name="description" content="Offline-first local Adhan player and prayer schedule controller" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230B0D11'/%3E%3Cpath d='M32 14c-8 7-14 14-14 23v11h28V37c0-9-6-16-14-23z' fill='none' stroke='%2310B981' stroke-width='3.5' stroke-linejoin='round'/%3E%3Ccircle cx='32' cy='38' r='4.5' fill='%2310B981'/%3E%3C/svg%3E" />
+  <title>AdhanBox</title>
+  <style>
+    :root {
+      --bg: #0B0D11;
+      --card: #13161D;
+      --card-elevated: #181C25;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-hover: rgba(255, 255, 255, 0.14);
+      --hairline: rgba(255, 255, 255, 0.05);
+      --text: #F4F6F9;
+      --text-secondary: #A1AAB8;
+      --muted: #6E7787;
+      --emerald: #10B981;
+      --emerald-bright: #34D399;
+      --emerald-tint: rgba(16, 185, 129, 0.11);
+      --emerald-border: rgba(16, 185, 129, 0.30);
+      --danger: #EF4444;
+      --danger-soft: #FCA5A5;
+      --danger-tint: rgba(239, 68, 68, 0.14);
+      --danger-border: rgba(239, 68, 68, 0.34);
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --radius-card: 20px;
+      --radius-pill: 999px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html {
+      background-color: var(--bg);
+      min-height: 100%;
+    }
+
+    body {
+      background:
+        radial-gradient(ellipse 90% 420px at 50% -110px, rgba(16, 185, 129, 0.09) 0%, rgba(16, 185, 129, 0.025) 45%, transparent 74%),
+        radial-gradient(ellipse 65% 260px at 50% -60px, rgba(255, 255, 255, 0.03) 0%, transparent 70%),
+        var(--bg);
+      background-attachment: fixed;
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 14px;
+      line-height: 1.45;
+      min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    .app-shell {
+      max-width: 468px;
+      margin: 0 auto;
+      padding: 20px 16px 40px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .card {
+      position: relative;
+      background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.028) 0%, rgba(255, 255, 255, 0.004) 100%),
+        var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-card);
+      padding: 18px 20px;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.06),
+        0 14px 36px rgba(0, 0, 0, 0.34);
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .section-label {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .section-meta {
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: rgba(161, 170, 184, 0.55);
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ---------------- 1. HERO STATUS CARD ---------------- */
+    .hero-card {
+      overflow: hidden;
+      padding: 18px 20px 21px;
+      background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.035) 0%, rgba(255, 255, 255, 0.006) 100%),
+        #141820;
+    }
+
+    .hero-card::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: radial-gradient(
+        circle at 12% 8%,
+        rgba(16, 185, 129, 0.17) 0%,
+        rgba(16, 185, 129, 0.05) 36%,
+        transparent 68%
+      );
+    }
+
+    .hero-inner {
+      position: relative;
+      z-index: 1;
+    }
+
+    .hero-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 22px;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.26);
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.09em;
+      color: var(--emerald-bright);
+      user-select: none;
+    }
+
+    .status-pill.offline {
+      background: var(--danger-tint);
+      border-color: var(--danger-border);
+      color: var(--danger-soft);
+    }
+
+    .pulse-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--emerald);
+      position: relative;
+      flex-shrink: 0;
+      box-shadow: 0 0 8px rgba(16, 185, 129, 0.7);
+    }
+
+    .pulse-dot::after {
+      content: "";
+      position: absolute;
+      inset: -4px;
+      border-radius: 50%;
+      border: 1.5px solid var(--emerald);
+      opacity: 0;
+      animation: pulse-ring 2.2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    }
+
+    .status-pill.offline .pulse-dot {
+      background: var(--danger);
+      box-shadow: none;
+    }
+
+    .status-pill.offline .pulse-dot::after {
+      animation: none;
+    }
+
+    @keyframes pulse-ring {
+      0% { transform: scale(0.6); opacity: 0.75; }
+      80%, 100% { transform: scale(1.85); opacity: 0; }
+    }
+
+    .location-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      border-radius: var(--radius-pill);
+      padding: 4px 10px;
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: color 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+    }
+
+    .location-btn:hover {
+      color: var(--text);
+      border-color: var(--border-hover);
+      background: rgba(255, 255, 255, 0.065);
+    }
+
+    .hero-countdown-wrap {
+      padding: 2px 0 20px;
+    }
+
+    .hero-eyebrow {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.13em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .hero-eyebrow .prayer-highlight {
+      color: var(--emerald-bright);
+    }
+
+    .hero-countdown {
+      font-size: clamp(2.55rem, 11.5vw, 3.1rem);
+      font-weight: 700;
+      letter-spacing: -0.035em;
+      color: var(--text);
+      line-height: 1.05;
+      text-shadow: 0 2px 24px rgba(16, 185, 129, 0.08);
+    }
+
+    .hero-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 13px;
+      border-top: 1px solid var(--hairline);
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .hero-target {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
+
+    .hero-target-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--emerald);
+      opacity: 0.85;
+    }
+
+    .hero-clock-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .hero-date {
+      color: var(--muted);
+      font-size: 11.5px;
+    }
+
+    .live-clock {
+      color: var(--text);
+      font-weight: 600;
+      font-size: 12px;
+    }
+
+    .hero-progress-track {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 3px;
+      background: rgba(255, 255, 255, 0.05);
+      overflow: hidden;
+    }
+
+    .hero-progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, rgba(16, 185, 129, 0.45) 0%, #10B981 75%, #34D399 100%);
+      box-shadow: 0 0 12px rgba(16, 185, 129, 0.75);
+      transition: width 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* ---------------- 2. 5-PRAYER LIST ---------------- */
+    .prayers-card {
+      padding-bottom: 12px;
+    }
+
+    .prayer-list {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .prayer-row {
+      position: relative;
+      display: grid;
+      grid-template-columns: 1fr auto auto;
+      align-items: center;
+      gap: 14px;
+      padding: 13px 10px;
+      border-bottom: 1px solid var(--hairline);
+      transition: opacity 0.18s ease, background 0.18s ease;
+    }
+
+    .prayer-row:last-child {
+      border-bottom: none;
+    }
+
+    .prayer-row:has(+ .prayer-row.is-next) {
+      border-bottom-color: transparent;
+    }
+
+    .prayer-row.is-next {
+      margin: 2px -6px;
+      padding: 13px 16px;
+      border-radius: 13px;
+      border-bottom-color: transparent;
+      background: linear-gradient(90deg, rgba(16, 185, 129, 0.13) 0%, rgba(16, 185, 129, 0.04) 100%);
+      box-shadow: inset 0 1px 0 rgba(16, 185, 129, 0.14);
+    }
+
+    .prayer-row.is-next::before {
+      content: "";
+      position: absolute;
+      left: 5px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 3px;
+      height: 22px;
+      border-radius: var(--radius-pill);
+      background: var(--emerald);
+      box-shadow: 0 0 10px rgba(16, 185, 129, 0.65);
+    }
+
+    .prayer-row.is-disabled {
+      opacity: 0.48;
+    }
+
+    .prayer-name-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .prayer-name {
+      font-size: 14.5px;
+      font-weight: 500;
+      color: var(--text);
+      letter-spacing: -0.01em;
+    }
+
+    .prayer-row.is-next .prayer-name {
+      font-weight: 600;
+    }
+
+    .next-tag {
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--emerald-bright);
+      background: rgba(16, 185, 129, 0.16);
+      padding: 2px 6px;
+      border-radius: var(--radius-pill);
+    }
+
+    .prayer-time {
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      letter-spacing: 0.01em;
+    }
+
+    .prayer-row.is-next .prayer-time {
+      color: var(--emerald-bright);
+      font-weight: 600;
+    }
+
+    /* Sleek iOS-style Toggle Switch */
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 44px;
+      height: 26px;
+      flex-shrink: 0;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+      position: absolute;
+    }
+
+    .switch-track {
+      position: absolute;
+      inset: 0;
+      cursor: pointer;
+      background: rgba(255, 255, 255, 0.11);
+      border-radius: var(--radius-pill);
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+      transition: background 0.24s cubic-bezier(0.32, 0.72, 0, 1);
+    }
+
+    .switch-track::before {
+      content: "";
+      position: absolute;
+      height: 22px;
+      width: 22px;
+      left: 2px;
+      top: 2px;
+      background: #E5E7EB;
+      border-radius: 50%;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
+      transition: transform 0.24s cubic-bezier(0.32, 0.72, 0, 1), background 0.2s ease;
+    }
+
+    .switch input:checked + .switch-track {
+      background: var(--emerald);
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.15);
+    }
+
+    .switch input:checked + .switch-track::before {
+      transform: translateX(18px);
+      background: #FFFFFF;
+    }
+
+    .switch input:focus-visible + .switch-track {
+      outline: 2px solid var(--emerald);
+      outline-offset: 2px;
+    }
+
+    /* ---------------- 3. MASTER AUDIO CONSOLE ---------------- */
+    .playing-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      color: var(--muted);
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      max-width: 230px;
+      transition: all 0.2s ease;
+    }
+
+    .playing-badge .badge-label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .playing-badge.active {
+      color: var(--emerald-bright);
+      background: var(--emerald-tint);
+      border-color: var(--emerald-border);
+      text-transform: none;
+      letter-spacing: 0.01em;
+    }
+
+    .eq-bars {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 2px;
+      height: 11px;
+      flex-shrink: 0;
+    }
+
+    .eq-bars span {
+      width: 2.5px;
+      height: 3px;
+      background: var(--muted);
+      border-radius: 2px;
+      transition: background 0.2s ease, height 0.2s ease;
+    }
+
+    .playing-badge.active .eq-bars span {
+      background: var(--emerald-bright);
+      animation: eq 0.72s ease-in-out infinite alternate;
+    }
+
+    .playing-badge.active .eq-bars span:nth-child(1) { animation-delay: 0s; }
+    .playing-badge.active .eq-bars span:nth-child(2) { animation-delay: 0.22s; }
+    .playing-badge.active .eq-bars span:nth-child(3) { animation-delay: 0.42s; }
+
+    @keyframes eq {
+      0% { height: 3px; }
+      100% { height: 11px; }
+    }
+
+    /* Thick Pill-Shaped Tactile Volume Fader */
+    .volume-fader {
+      position: relative;
+      height: 36px;
+      border-radius: var(--radius-pill);
+      background: rgba(255, 255, 255, 0.055);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.45);
+      overflow: hidden;
+      margin-bottom: 14px;
+      transition: border-color 0.16s ease;
+    }
+
+    .volume-fader:hover,
+    .volume-fader:focus-within {
+      border-color: rgba(16, 185, 129, 0.35);
+    }
+
+    .volume-fader-fill {
+      position: absolute;
+      top: 0;
+      left: 0;
+      bottom: 0;
+      width: 75%;
+      border-radius: var(--radius-pill);
+      background: linear-gradient(90deg, rgba(16, 185, 129, 0.26) 0%, rgba(16, 185, 129, 0.62) 100%);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+      pointer-events: none;
+      transition: width 0.04s linear;
+    }
+
+    .volume-fader-fill::after {
+      content: "";
+      position: absolute;
+      right: 5px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 3px;
+      height: 14px;
+      border-radius: var(--radius-pill);
+      background: rgba(255, 255, 255, 0.78);
+      box-shadow: 0 0 6px rgba(16, 185, 129, 0.5);
+      opacity: 0.9;
+    }
+
+    .volume-fader-fill.is-zero::after {
+      opacity: 0;
+    }
+
+    .volume-fader-overlay {
+      position: relative;
+      z-index: 2;
+      height: 100%;
+      padding: 0 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      pointer-events: none;
+      user-select: none;
+    }
+
+    .volume-icon {
+      display: inline-flex;
+      align-items: center;
+      color: rgba(244, 246, 249, 0.88);
+    }
+
+    .volume-readout {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text);
+      letter-spacing: 0.01em;
+    }
+
+    .volume-slider-input {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      opacity: 0;
+      cursor: pointer;
+      z-index: 3;
+      -webkit-appearance: none;
+      appearance: none;
+    }
+
+    .console-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      height: 42px;
+      padding: 0 16px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      cursor: pointer;
+      transition: background 0.16s ease, border-color 0.16s ease, transform 0.08s ease, color 0.16s ease, box-shadow 0.16s ease;
+      user-select: none;
+    }
+
+    .btn:active {
+      transform: scale(0.98);
+    }
+
+    .btn:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .btn-primary {
+      background: var(--emerald);
+      border-color: rgba(52, 211, 153, 0.5);
+      color: #051A12;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.28),
+        0 6px 18px rgba(16, 185, 129, 0.22);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: #14C88D;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.34),
+        0 8px 22px rgba(16, 185, 129, 0.30);
+    }
+
+    .btn-stop {
+      background: rgba(255, 255, 255, 0.03);
+      border-color: rgba(255, 255, 255, 0.07);
+      color: var(--muted);
+    }
+
+    .btn-stop:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.055);
+      border-color: rgba(255, 255, 255, 0.12);
+      color: var(--text-secondary);
+    }
+
+    .btn-stop.is-active {
+      background: var(--danger-tint);
+      border-color: var(--danger-border);
+      color: var(--danger-soft);
+      box-shadow: 0 4px 16px rgba(239, 68, 68, 0.14);
+    }
+
+    .btn-stop.is-active:hover:not(:disabled) {
+      background: rgba(239, 68, 68, 0.22);
+      border-color: rgba(239, 68, 68, 0.5);
+      color: #FECACA;
+    }
+
+    /* ---------------- 4. AUDIO LIBRARY & UPLOAD ---------------- */
+    .library-card {
+      padding-bottom: 12px;
+    }
+
+    .drop-zone {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      border: 1px dashed rgba(255, 255, 255, 0.14);
+      border-radius: 13px;
+      background: rgba(255, 255, 255, 0.025);
+      padding: 11px 14px;
+      cursor: pointer;
+      transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease;
+      margin-bottom: 10px;
+      color: var(--text-secondary);
+      font-size: 12.5px;
+      font-weight: 500;
+    }
+
+    .drop-zone:hover,
+    .drop-zone.drag-over {
+      border-color: rgba(16, 185, 129, 0.55);
+      background: rgba(16, 185, 129, 0.07);
+      color: var(--text);
+    }
+
+    .file-list {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .file-empty {
+      text-align: center;
+      padding: 20px 8px;
+      color: var(--muted);
+      font-size: 12.5px;
+    }
+
+    .file-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 11px 4px;
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    .file-item:last-child {
+      border-bottom: none;
+    }
+
+    .play-circle-btn {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      background: rgba(255, 255, 255, 0.045);
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+
+    .play-circle-btn:hover {
+      background: rgba(255, 255, 255, 0.1);
+      border-color: rgba(255, 255, 255, 0.2);
+    }
+
+    .play-circle-btn.playing-now {
+      background: var(--emerald-tint);
+      border-color: var(--emerald);
+      color: var(--emerald-bright);
+      box-shadow: 0 0 12px rgba(16, 185, 129, 0.25);
+    }
+
+    .file-meta {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+
+    .file-name {
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--text);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      letter-spacing: -0.01em;
+    }
+
+    .file-size {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .file-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .pill-action {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 27px;
+      padding: 0 10px;
+      border-radius: var(--radius-pill);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text-secondary);
+      font-family: var(--font-sans);
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .pill-action:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.09);
+      border-color: rgba(255, 255, 255, 0.18);
+      color: var(--text);
+    }
+
+    .pill-action.active-badge {
+      background: var(--emerald-tint);
+      border-color: var(--emerald-border);
+      color: var(--emerald-bright);
+      letter-spacing: 0.06em;
+      font-size: 10px;
+      cursor: default;
+    }
+
+    .icon-delete-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .icon-delete-btn:hover {
+      background: var(--danger-tint);
+      border-color: var(--danger-border);
+      color: var(--danger-soft);
+    }
+
+    /* ---------------- LOCATION MODAL ---------------- */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(6, 8, 12, 0.78);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-panel {
+      width: 100%;
+      max-width: 420px;
+      background:
+        linear-gradient(180deg, rgba(255, 255, 255, 0.03) 0%, rgba(255, 255, 255, 0.005) 100%),
+        #151922;
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      border-radius: var(--radius-card);
+      padding: 20px;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.08),
+        0 24px 60px rgba(0, 0, 0, 0.6);
+    }
+
+    .modal-title {
+      font-size: 15px;
+      font-weight: 600;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .form-grid {
+      display: grid;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .form-row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .field label {
+      display: block;
+      font-size: 10.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .field input,
+    .field select {
+      width: 100%;
+      height: 38px;
+      padding: 0 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: rgba(0, 0, 0, 0.25);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      outline: none;
+      transition: border-color 0.15s ease;
+    }
+
+    .field select option {
+      background: #151922;
+      color: var(--text);
+    }
+
+    .field input:focus,
+    .field select:focus {
+      border-color: var(--emerald);
+    }
+
+    /* ---------------- TOAST ---------------- */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 20px;
+      transform: translateX(-50%) translateY(18px);
+      background: rgba(24, 28, 37, 0.94);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 9px 16px;
+      border-radius: var(--radius-pill);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 60;
+      max-width: calc(100vw - 32px);
+      text-align: center;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .toast.error {
+      border-color: var(--danger-border);
+      color: var(--danger-soft);
+    }
+
+    .toast.success {
+      border-color: var(--emerald-border);
+      color: #A7F3D0;
+    }
+  </style>
+</head>
+<body>
+  <main class="app-shell">
+    <!-- 1. HERO STATUS CARD -->
+    <section class="card hero-card" aria-label="Status and Next Prayer">
+      <div class="hero-inner">
+        <div class="hero-top">
+          <div id="statusPill" class="status-pill">
+            <span class="pulse-dot"></span>
+            <span id="statusText">ONLINE</span>
+          </div>
+          <button id="locationBtn" class="location-btn" type="button" title="Edit location & calculation method">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z"></path>
+              <circle cx="12" cy="10" r="2.5"></circle>
+            </svg>
+            <span id="locationLabel">Sharjah, UAE</span>
+          </button>
+        </div>
+
+        <div class="hero-countdown-wrap">
+          <div id="nextPrayerEyebrow" class="hero-eyebrow">
+            <span>NEXT ADHAN</span>
+          </div>
+          <div id="countdownDisplay" class="hero-countdown mono">--:--:--</div>
+        </div>
+
+        <div class="hero-footer">
+          <span class="hero-target">
+            <span class="hero-target-dot"></span>
+            <span id="nextTimeBadge" class="mono">--:-- --</span>
+          </span>
+          <span class="hero-clock-group">
+            <span id="dateDisplay" class="hero-date">--</span>
+            <span id="liveClock" class="live-clock mono">--:--:--</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="hero-progress-track" aria-hidden="true">
+        <div id="heroProgressFill" class="hero-progress-fill"></div>
+      </div>
+    </section>
+
+    <!-- 2. TODAY'S 5-PRAYER LIST -->
+    <section class="card prayers-card" aria-label="Today's Prayer Times">
+      <div class="card-header">
+        <span class="section-label">Schedule</span>
+        <span id="methodBadge" class="section-meta mono">DUBAI</span>
+      </div>
+      <div id="prayerList" class="prayer-list"></div>
+    </section>
+
+    <!-- 3. MASTER AUDIO CONSOLE -->
+    <section class="card" aria-label="Master Audio Console">
+      <div class="card-header">
+        <span class="section-label">Audio</span>
+        <div id="playingBadge" class="playing-badge">
+          <span class="eq-bars" aria-hidden="true"><span></span><span></span><span></span></span>
+          <span id="playingText" class="badge-label">IDLE</span>
+        </div>
+      </div>
+
+      <div class="volume-fader">
+        <div id="volumeFaderFill" class="volume-fader-fill"></div>
+        <div class="volume-fader-overlay">
+          <span class="volume-icon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+            </svg>
+          </span>
+          <span id="volumeReadout" class="volume-readout mono">75%</span>
+        </div>
+        <input id="volumeSlider" class="volume-slider-input" type="range" min="0" max="100" value="75" aria-label="Master Volume" />
+      </div>
+
+      <div class="console-actions">
+        <button id="testAdhanBtn" class="btn btn-primary" type="button">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <polygon points="6 4 20 12 6 20 6 4"></polygon>
+          </svg>
+          Test Adhan
+        </button>
+        <button id="stopAudioBtn" class="btn btn-stop" type="button">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <rect x="5" y="5" width="14" height="14" rx="2.5"></rect>
+          </svg>
+          Stop Audio
+        </button>
+      </div>
+    </section>
+
+    <!-- 4. AUDIO LIBRARY & UPLOAD -->
+    <section class="card library-card" aria-label="Audio Library and Upload">
+      <div class="card-header">
+        <span class="section-label">Audio Library</span>
+        <span id="fileCountLabel" class="section-meta mono">0 TRACKS</span>
+      </div>
+
+      <div id="dropZone" class="drop-zone" role="button" tabindex="0" aria-label="Upload custom audio MP3 or WAV">
+        <input id="fileInput" type="file" accept=".mp3,.wav,audio/mpeg,audio/wav" hidden />
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--emerald)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <polyline points="17 8 12 3 7 8"></polyline>
+          <line x1="12" y1="3" x2="12" y2="15"></line>
+        </svg>
+        <span id="dropZoneText">Upload custom audio (MP3, WAV)</span>
+      </div>
+
+      <div id="fileList" class="file-list"></div>
+    </section>
+  </main>
+
+  <!-- LOCATION SETTINGS MODAL -->
+  <div id="configModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-panel">
+      <div id="modalTitle" class="modal-title">
+        <span>Location &amp; Calculation</span>
+        <button id="closeModalBtn" class="pill-action" type="button">Close</button>
+      </div>
+      <form id="configForm">
+        <div class="form-grid">
+          <div class="field">
+            <label for="cfgLocation">Location Label</label>
+            <input id="cfgLocation" type="text" required maxlength="80" />
+          </div>
+          <div class="form-row-2">
+            <div class="field">
+              <label for="cfgLat">Latitude</label>
+              <input id="cfgLat" class="mono" type="number" step="0.0001" min="-90" max="90" required />
+            </div>
+            <div class="field">
+              <label for="cfgLon">Longitude</label>
+              <input id="cfgLon" class="mono" type="number" step="0.0001" min="-180" max="180" required />
+            </div>
+          </div>
+          <div class="field">
+            <label for="cfgTz">IANA Timezone</label>
+            <input id="cfgTz" class="mono" type="text" required placeholder="Asia/Dubai" />
+          </div>
+          <div class="field">
+            <label for="cfgMethod">Calculation Method</label>
+            <select id="cfgMethod"></select>
+          </div>
+        </div>
+        <div class="console-actions">
+          <button id="cancelModalBtn" class="btn" type="button">Cancel</button>
+          <button class="btn btn-primary" type="submit">Save Settings</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      const state = {
+        data: null,
+        serverOffsetMs: 0,
+        prevPrayerMs: null,
+        nextTargetMs: null,
+        nextPrayerName: "",
+        nextIsTomorrow: false,
+        isDraggingVolume: false,
+        volumeTimer: null,
+        toastTimer: null,
+      };
+
+      const el = {
+        statusPill: document.getElementById("statusPill"),
+        statusText: document.getElementById("statusText"),
+        locationBtn: document.getElementById("locationBtn"),
+        locationLabel: document.getElementById("locationLabel"),
+        nextPrayerEyebrow: document.getElementById("nextPrayerEyebrow"),
+        nextTimeBadge: document.getElementById("nextTimeBadge"),
+        countdownDisplay: document.getElementById("countdownDisplay"),
+        dateDisplay: document.getElementById("dateDisplay"),
+        liveClock: document.getElementById("liveClock"),
+        heroProgressFill: document.getElementById("heroProgressFill"),
+        methodBadge: document.getElementById("methodBadge"),
+        prayerList: document.getElementById("prayerList"),
+        playingBadge: document.getElementById("playingBadge"),
+        playingText: document.getElementById("playingText"),
+        volumeSlider: document.getElementById("volumeSlider"),
+        volumeFaderFill: document.getElementById("volumeFaderFill"),
+        volumeReadout: document.getElementById("volumeReadout"),
+        testAdhanBtn: document.getElementById("testAdhanBtn"),
+        stopAudioBtn: document.getElementById("stopAudioBtn"),
+        dropZone: document.getElementById("dropZone"),
+        dropZoneText: document.getElementById("dropZoneText"),
+        fileInput: document.getElementById("fileInput"),
+        fileCountLabel: document.getElementById("fileCountLabel"),
+        fileList: document.getElementById("fileList"),
+        configModal: document.getElementById("configModal"),
+        configForm: document.getElementById("configForm"),
+        closeModalBtn: document.getElementById("closeModalBtn"),
+        cancelModalBtn: document.getElementById("cancelModalBtn"),
+        cfgLocation: document.getElementById("cfgLocation"),
+        cfgLat: document.getElementById("cfgLat"),
+        cfgLon: document.getElementById("cfgLon"),
+        cfgTz: document.getElementById("cfgTz"),
+        cfgMethod: document.getElementById("cfgMethod"),
+        toast: document.getElementById("toast"),
+      };
+
+      function showToast(message, type = "") {
+        el.toast.textContent = message;
+        el.toast.className = "toast show" + (type ? " " + type : "");
+        clearTimeout(state.toastTimer);
+        state.toastTimer = setTimeout(() => {
+          el.toast.classList.remove("show");
+        }, 2800);
+      }
+
+      function setOnline(isOnline) {
+        if (isOnline) {
+          el.statusPill.classList.remove("offline");
+          el.statusText.textContent = "ONLINE";
+        } else {
+          el.statusPill.classList.add("offline");
+          el.statusText.textContent = "OFFLINE";
+        }
+      }
+
+      function stripAudioExtension(filename) {
+        return String(filename || "").replace(/\.(mp3|wav)$/i, "");
+      }
+
+      function updateSliderVisual(val) {
+        const pct = Math.max(0, Math.min(100, Number(val) || 0));
+        el.volumeReadout.textContent = pct + "%";
+        el.volumeFaderFill.style.width = pct + "%";
+        el.volumeFaderFill.classList.toggle("is-zero", pct < 4);
+      }
+
+      function formatBytes(bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+        return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+      }
+
+      function pad2(n) {
+        return String(n).padStart(2, "0");
+      }
+
+      function formatClock12(dateObj, tz) {
+        try {
+          return new Intl.DateTimeFormat("en-US", {
+            timeZone: tz,
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+            hour12: true,
+          }).format(dateObj);
+        } catch {
+          return dateObj.toLocaleTimeString();
+        }
+      }
+
+      function computePrevPrayerMs(prayers, next) {
+        if (!Array.isArray(prayers) || !prayers.length || !next || !next.key) return null;
+        if (next.is_tomorrow) {
+          const isha = prayers[prayers.length - 1];
+          return isha && isha.iso_time ? Date.parse(isha.iso_time) : null;
+        }
+        const idx = prayers.findIndex((p) => p.key === next.key);
+        if (idx > 0 && prayers[idx - 1].iso_time) {
+          return Date.parse(prayers[idx - 1].iso_time);
+        }
+        // Before today's Fajr: estimate previous prayer as yesterday's Isha
+        const isha = prayers[prayers.length - 1];
+        if (isha && isha.iso_time) {
+          return Date.parse(isha.iso_time) - 24 * 60 * 60 * 1000;
+        }
+        return null;
+      }
+
+      function renderTick() {
+        if (!state.data) return;
+        const nowMs = Date.now() + state.serverOffsetMs;
+        const tz = state.data.schedule.timezone || "Asia/Dubai";
+        el.liveClock.textContent = formatClock12(new Date(nowMs), tz);
+
+        if (state.nextTargetMs !== null) {
+          const diffSec = Math.max(0, Math.floor((state.nextTargetMs - nowMs) / 1000));
+          const hrs = Math.floor(diffSec / 3600);
+          const mins = Math.floor((diffSec % 3600) / 60);
+          const secs = diffSec % 60;
+          el.countdownDisplay.textContent = `${pad2(hrs)}:${pad2(mins)}:${pad2(secs)}`;
+
+          if (state.prevPrayerMs !== null && state.nextTargetMs > state.prevPrayerMs) {
+            const pct = Math.max(
+              0,
+              Math.min(100, ((nowMs - state.prevPrayerMs) / (state.nextTargetMs - state.prevPrayerMs)) * 100)
+            );
+            el.heroProgressFill.style.width = pct.toFixed(2) + "%";
+          }
+
+          if (diffSec === 0) {
+            setTimeout(fetchStatus, 1500);
+          }
+        }
+      }
+
+      function renderStatus(data) {
+        state.data = data;
+        setOnline(true);
+
+        const serverTimeMs = Date.parse(data.schedule.server_time_iso);
+        if (!Number.isNaN(serverTimeMs)) {
+          state.serverOffsetMs = serverTimeMs - Date.now();
+        }
+
+        const next = data.schedule.next_prayer || {};
+        state.nextPrayerName = next.name || "";
+        state.nextIsTomorrow = Boolean(next.is_tomorrow);
+        state.nextTargetMs = next.iso_time ? Date.parse(next.iso_time) : null;
+        state.prevPrayerMs = computePrevPrayerMs(data.schedule.prayers || [], next);
+
+        const nameUpper = (state.nextPrayerName || "NEXT").toUpperCase();
+        el.nextPrayerEyebrow.innerHTML =
+          `<span>NEXT ADHAN ·</span><span class="prayer-highlight">${escapeHtml(nameUpper)}</span>`;
+
+        el.locationLabel.textContent = data.config.location_name || "Sharjah, UAE";
+        el.dateDisplay.textContent = data.schedule.date_display || "";
+        el.methodBadge.textContent = (data.config.calculation_method || "DUBAI").replace(/_/g, " ");
+        el.nextTimeBadge.textContent = (next.time_12h || "--:--") + (next.is_tomorrow ? " · TMRW" : "");
+
+        renderTick();
+        renderPrayers(data.schedule.prayers || []);
+        renderAudioState(data.audio || {});
+        renderFiles(data.files || [], data.audio || {});
+      }
+
+      function renderPrayers(prayers) {
+        el.prayerList.innerHTML = "";
+        prayers.forEach((p) => {
+          const row = document.createElement("div");
+          row.className = "prayer-row" + (p.is_next ? " is-next" : "") + (!p.enabled ? " is-disabled" : "");
+
+          const nameGroup = document.createElement("div");
+          nameGroup.className = "prayer-name-group";
+
+          const nameEl = document.createElement("span");
+          nameEl.className = "prayer-name";
+          nameEl.textContent = p.name;
+          nameGroup.appendChild(nameEl);
+
+          if (p.is_next) {
+            const tag = document.createElement("span");
+            tag.className = "next-tag";
+            tag.textContent = p.is_next_tomorrow ? "TMRW" : "NEXT";
+            nameGroup.appendChild(tag);
+          }
+
+          const timeEl = document.createElement("span");
+          timeEl.className = "prayer-time mono";
+          timeEl.textContent = p.time_12h;
+
+          const label = document.createElement("label");
+          label.className = "switch";
+          label.setAttribute("aria-label", `Toggle ${p.name} Adhan`);
+
+          const input = document.createElement("input");
+          input.type = "checkbox";
+          input.checked = Boolean(p.enabled);
+          input.addEventListener("change", () => togglePrayer(p.key, input.checked));
+
+          const track = document.createElement("span");
+          track.className = "switch-track";
+
+          label.appendChild(input);
+          label.appendChild(track);
+
+          row.appendChild(nameGroup);
+          row.appendChild(timeEl);
+          row.appendChild(label);
+          el.prayerList.appendChild(row);
+        });
+      }
+
+      function renderAudioState(audio) {
+        if (!state.isDraggingVolume && typeof audio.volume === "number") {
+          el.volumeSlider.value = String(audio.volume);
+          updateSliderVisual(audio.volume);
+        }
+
+        if (audio.is_playing) {
+          el.playingBadge.classList.add("active");
+          el.playingText.textContent = stripAudioExtension(audio.current_track || "PLAYING");
+          el.stopAudioBtn.classList.add("is-active");
+        } else {
+          el.playingBadge.classList.remove("active");
+          el.playingText.textContent = "IDLE";
+          el.stopAudioBtn.classList.remove("is-active");
+        }
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function renderFiles(files, audio) {
+        el.fileCountLabel.textContent = `${files.length} ${files.length === 1 ? "TRACK" : "TRACKS"}`;
+        el.fileList.innerHTML = "";
+
+        if (!files.length) {
+          const empty = document.createElement("div");
+          empty.className = "file-empty";
+          empty.textContent = "No audio tracks yet. Upload an MP3 or WAV file above.";
+          el.fileList.appendChild(empty);
+          return;
+        }
+
+        files.forEach((f) => {
+          const isPlayingThis = Boolean(audio.is_playing && audio.current_track === f.filename);
+          const displayName = stripAudioExtension(f.filename);
+
+          const item = document.createElement("div");
+          item.className = "file-item";
+
+          const playBtn = document.createElement("button");
+          playBtn.type = "button";
+          playBtn.className = "play-circle-btn" + (isPlayingThis ? " playing-now" : "");
+          playBtn.setAttribute("aria-label", isPlayingThis ? `Stop ${displayName}` : `Play ${displayName}`);
+          playBtn.innerHTML = isPlayingThis
+            ? '<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2.5"></rect></svg>'
+            : '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="margin-left:1.5px"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>';
+          playBtn.addEventListener("click", () => {
+            if (isPlayingThis) {
+              stopAudio();
+            } else {
+              playTrack(f.filename);
+            }
+          });
+
+          const meta = document.createElement("div");
+          meta.className = "file-meta";
+
+          const name = document.createElement("span");
+          name.className = "file-name";
+          name.title = f.filename;
+          name.textContent = displayName;
+
+          const size = document.createElement("span");
+          size.className = "file-size mono";
+          size.textContent = formatBytes(f.size_bytes);
+
+          meta.appendChild(name);
+          meta.appendChild(size);
+
+          const right = document.createElement("div");
+          right.className = "file-right";
+
+          const activeBtn = document.createElement("button");
+          activeBtn.type = "button";
+          if (f.is_active) {
+            activeBtn.className = "pill-action active-badge";
+            activeBtn.textContent = "ACTIVE";
+            activeBtn.disabled = true;
+          } else {
+            activeBtn.className = "pill-action";
+            activeBtn.textContent = "Set Adhan";
+            activeBtn.addEventListener("click", () => setActiveAdhan(f.filename));
+          }
+
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "icon-delete-btn";
+          delBtn.setAttribute("aria-label", `Delete ${displayName}`);
+          delBtn.title = "Delete track";
+          delBtn.innerHTML =
+            '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+            '<polyline points="3 6 5 6 21 6"></polyline>' +
+            '<path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>' +
+            '<path d="M10 11v6"></path><path d="M14 11v6"></path>' +
+            '<path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>' +
+            "</svg>";
+          delBtn.addEventListener("click", () => deleteTrack(f.filename));
+
+          right.appendChild(activeBtn);
+          right.appendChild(delBtn);
+
+          item.appendChild(playBtn);
+          item.appendChild(meta);
+          item.appendChild(right);
+          el.fileList.appendChild(item);
+        });
+      }
+
+      async function apiFetch(url, options = {}) {
+        const res = await fetch(url, options);
+        let payload = null;
+        try {
+          payload = await res.json();
+        } catch {
+          payload = null;
+        }
+        if (!res.ok) {
+          const msg = (payload && payload.detail) ? payload.detail : `Request failed (${res.status})`;
+          throw new Error(msg);
+        }
+        return payload;
+      }
+
+      async function fetchStatus() {
+        try {
+          const data = await apiFetch("/api/status");
+          renderStatus(data);
+        } catch {
+          setOnline(false);
+        }
+      }
+
+      async function togglePrayer(key, enabled) {
+        try {
+          const data = await apiFetch(`/api/prayers/${encodeURIComponent(key)}/toggle`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ enabled }),
+          });
+          renderStatus(data);
+        } catch (err) {
+          showToast(err.message, "error");
+          fetchStatus();
+        }
+      }
+
+      async function pushVolume(val) {
+        try {
+          const res = await apiFetch("/api/audio/volume", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ volume: Number(val) }),
+          });
+          if (res.audio) renderAudioState(res.audio);
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      }
+
+      async function testAdhan() {
+        try {
+          const res = await apiFetch("/api/audio/test", { method: "POST" });
+          if (res.audio) renderAudioState(res.audio);
+          fetchStatus();
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      }
+
+      async function stopAudio() {
+        try {
+          const res = await apiFetch("/api/audio/stop", { method: "POST" });
+          if (res.audio) renderAudioState(res.audio);
+          fetchStatus();
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      }
+
+      async function playTrack(filename) {
+        try {
+          const res = await apiFetch("/api/audio/play", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ filename }),
+          });
+          if (res.audio) renderAudioState(res.audio);
+          fetchStatus();
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      }
+
+      async function setActiveAdhan(filename) {
+        try {
+          const data = await apiFetch("/api/audio/active", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ filename }),
+          });
+          renderStatus(data);
+          showToast(`Active Adhan set to ${stripAudioExtension(filename)}`, "success");
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      }
+
+      async function deleteTrack(filename) {
+        try {
+          const data = await apiFetch(`/api/audio/${encodeURIComponent(filename)}`, {
+            method: "DELETE",
+          });
+          renderStatus(data);
+          showToast(`Deleted ${stripAudioExtension(filename)}`);
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      }
+
+      async function uploadFile(file) {
+        if (!file) return;
+        const lower = file.name.toLowerCase();
+        if (!lower.endsWith(".mp3") && !lower.endsWith(".wav")) {
+          showToast("Only .mp3 and .wav files are supported.", "error");
+          return;
+        }
+        el.dropZoneText.textContent = `Uploading ${stripAudioExtension(file.name)}...`;
+        try {
+          const form = new FormData();
+          form.append("file", file);
+          const data = await apiFetch("/api/audio/upload", {
+            method: "POST",
+            body: form,
+          });
+          renderStatus(data);
+          showToast(`Uploaded ${stripAudioExtension(file.name)}`, "success");
+        } catch (err) {
+          showToast(err.message, "error");
+        } finally {
+          el.dropZoneText.textContent = "Upload custom audio (MP3, WAV)";
+          el.fileInput.value = "";
+        }
+      }
+
+      // Volume fader listeners
+      el.volumeSlider.addEventListener("pointerdown", () => {
+        state.isDraggingVolume = true;
+      });
+      window.addEventListener("pointerup", () => {
+        state.isDraggingVolume = false;
+      });
+      el.volumeSlider.addEventListener("input", (e) => {
+        const val = e.target.value;
+        updateSliderVisual(val);
+        clearTimeout(state.volumeTimer);
+        state.volumeTimer = setTimeout(() => pushVolume(val), 80);
+      });
+      el.volumeSlider.addEventListener("change", (e) => {
+        state.isDraggingVolume = false;
+        clearTimeout(state.volumeTimer);
+        pushVolume(e.target.value);
+      });
+
+      // Buttons
+      el.testAdhanBtn.addEventListener("click", testAdhan);
+      el.stopAudioBtn.addEventListener("click", stopAudio);
+
+      // Upload zone
+      el.dropZone.addEventListener("click", () => el.fileInput.click());
+      el.dropZone.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          el.fileInput.click();
+        }
+      });
+      el.fileInput.addEventListener("change", (e) => {
+        if (e.target.files && e.target.files[0]) uploadFile(e.target.files[0]);
+      });
+      ["dragenter", "dragover"].forEach((evt) => {
+        el.dropZone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          el.dropZone.classList.add("drag-over");
+        });
+      });
+      ["dragleave", "drop"].forEach((evt) => {
+        el.dropZone.addEventListener(evt, (e) => {
+          e.preventDefault();
+          el.dropZone.classList.remove("drag-over");
+        });
+      });
+      el.dropZone.addEventListener("drop", (e) => {
+        const files = e.dataTransfer && e.dataTransfer.files;
+        if (files && files[0]) uploadFile(files[0]);
+      });
+
+      // Location settings modal
+      function openModal() {
+        if (!state.data) return;
+        const cfg = state.data.config;
+        el.cfgLocation.value = cfg.location_name || "";
+        el.cfgLat.value = cfg.latitude;
+        el.cfgLon.value = cfg.longitude;
+        el.cfgTz.value = cfg.timezone || "Asia/Dubai";
+
+        el.cfgMethod.innerHTML = "";
+        (state.data.calculation_methods || ["DUBAI"]).forEach((m) => {
+          const opt = document.createElement("option");
+          opt.value = m;
+          opt.textContent = m.replace(/_/g, " ");
+          if (m === cfg.calculation_method) opt.selected = true;
+          el.cfgMethod.appendChild(opt);
+        });
+        el.configModal.classList.add("open");
+      }
+
+      function closeModal() {
+        el.configModal.classList.remove("open");
+      }
+
+      el.locationBtn.addEventListener("click", openModal);
+      el.closeModalBtn.addEventListener("click", closeModal);
+      el.cancelModalBtn.addEventListener("click", closeModal);
+      el.configModal.addEventListener("click", (e) => {
+        if (e.target === el.configModal) closeModal();
+      });
+
+      el.configForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        try {
+          const data = await apiFetch("/api/config", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              location_name: el.cfgLocation.value.trim(),
+              latitude: parseFloat(el.cfgLat.value),
+              longitude: parseFloat(el.cfgLon.value),
+              timezone: el.cfgTz.value.trim(),
+              calculation_method: el.cfgMethod.value,
+            }),
+          });
+          renderStatus(data);
+          closeModal();
+          showToast("Location settings updated", "success");
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+
+      // Init + timers
+      updateSliderVisual(el.volumeSlider.value);
+      fetchStatus();
+      setInterval(renderTick, 1000);
+      setInterval(fetchStatus, 3000);
+    })();
+  </script>
+</body>
+</html>
