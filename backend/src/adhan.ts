@@ -158,6 +158,7 @@ export interface AdhanConfig {
   volume: number;
   fajrVolume: number;
   tvToast: boolean;
+  autoMuteTv: boolean;
   prayers: Record<AdhanPrayerKey, boolean>;
   adjustments: Record<AdhanPrayerKey, number>;
 }
@@ -461,6 +462,8 @@ export class AdhanManager {
   private config: AdhanConfig;
   private timer: NodeJS.Timeout | null = null;
   private pendingVolumeTimers: NodeJS.Timeout[] = [];
+  private tvUnmuteTimer: NodeJS.Timeout | null = null;
+  private tvMutedByAdhan = false;
   private isTicking = false;
   private lastTriggered: Record<string, number> = {};
 
@@ -500,6 +503,7 @@ export class AdhanManager {
       volume: clampVolume(process.env.ADHAN_VOLUME, 0.7),
       fajrVolume: clampVolume(process.env.ADHAN_FAJR_VOLUME, 0.45),
       tvToast: parseBoolEnv(process.env.ADHAN_TV_TOAST, true),
+      autoMuteTv: parseBoolEnv(process.env.ADHAN_AUTO_MUTE_TV, true),
       prayers: {
         fajr: true,
         dhuhr: true,
@@ -542,6 +546,7 @@ export class AdhanManager {
 
     if (typeof patch.enabled === 'boolean') next.enabled = patch.enabled;
     if (typeof patch.tvToast === 'boolean') next.tvToast = patch.tvToast;
+    if (typeof patch.autoMuteTv === 'boolean') next.autoMuteTv = patch.autoMuteTv;
 
     if (typeof patch.city === 'string' && patch.city.trim()) {
       const cleanCity = patch.city.trim().toLowerCase();
@@ -867,6 +872,28 @@ export class AdhanManager {
       }
     }
 
+    // Auto-mute LG TV during Adhan and restore after 3.5 minutes
+    if (this.config.autoMuteTv && this.webOSManager) {
+      try {
+        const state = await this.webOSManager.getPlaybackState();
+        if (state.power !== 'off' && !state.isMuted) {
+          await this.webOSManager.setMute(true);
+          this.tvMutedByAdhan = true;
+          if (this.tvUnmuteTimer) clearTimeout(this.tvUnmuteTimer);
+          this.tvUnmuteTimer = setTimeout(async () => {
+            this.tvUnmuteTimer = null;
+            if (this.tvMutedByAdhan && this.webOSManager) {
+              this.tvMutedByAdhan = false;
+              try { await this.webOSManager.setMute(false); } catch { /* ignore */ }
+            }
+          }, 210_000);
+          if (this.tvUnmuteTimer.unref) this.tvUnmuteTimer.unref();
+        }
+      } catch (err) {
+        console.warn('[AdhanManager] Auto-mute TV skipped:', err);
+      }
+    }
+
     if (!this.haClient) {
       return {
         success: false,
@@ -954,6 +981,14 @@ export class AdhanManager {
 
   public async stopAdhan(): Promise<{ success: boolean; speech: string; details: string }> {
     this.clearPendingVolumeTimers();
+    if (this.tvUnmuteTimer) {
+      clearTimeout(this.tvUnmuteTimer);
+      this.tvUnmuteTimer = null;
+    }
+    if (this.tvMutedByAdhan && this.webOSManager) {
+      this.tvMutedByAdhan = false;
+      try { await this.webOSManager.setMute(false); } catch { /* ignore */ }
+    }
     if (!this.haClient) {
       return { success: false, speech: 'Home Assistant client is not configured.', details: 'No HA client.' };
     }

@@ -132,6 +132,9 @@ export class HomeMonitor {
   private timer: NodeJS.Timeout | null = null;
   private isPolling = false;
   private updatedAt: string | null = null;
+  private doorOpenSince = new Map<string, number>();
+  private doorAlerted = new Set<string>();
+  private highTempAlerted = false;
 
   constructor(appConfig: NeptuneConfig, haClient: HomeAssistantClient) {
     this.appConfig = appConfig;
@@ -734,6 +737,7 @@ export class HomeMonitor {
       }
 
       this.updatedAt = nowIso;
+      await this.checkPhysicalHouseWatchdog();
     } finally {
       this.isPolling = false;
     }
@@ -875,6 +879,100 @@ export class HomeMonitor {
       this.savePersistedConfig();
     }
     return { removed, topology: this.getTopology() };
+  }
+
+  public async notifyDiscord(
+    title: string,
+    description: string,
+    color = 0x38bdf8,
+    fields: Array<{ name: string; value: string; inline?: boolean }> = []
+  ): Promise<boolean> {
+    if (!this.persisted.alertsEnabled || !this.persisted.discordWebhookUrl.trim()) {
+      return false;
+    }
+    return this.sendDiscordEmbed(title, description, color, fields);
+  }
+
+  private async checkPhysicalHouseWatchdog(): Promise<void> {
+    if (!this.persisted.alertsEnabled || !this.persisted.discordWebhookUrl.trim()) return;
+
+    const doorEntities = (process.env.WATCHDOG_DOOR_ENTITIES || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const openLimitMin = Math.max(1, Number.parseInt(process.env.WATCHDOG_DOOR_OPEN_MIN || '5', 10) || 5);
+    const openLimitMs = openLimitMin * 60_000;
+    const now = Date.now();
+
+    for (const entityId of doorEntities) {
+      try {
+        const st = await this.haClient.getState(entityId);
+        if (!st) continue;
+        const val = String(st.state || '').toLowerCase();
+        const isOpen = val === 'on' || val === 'open' || val === 'unlocked';
+        const label = String(st.attributes?.friendly_name || entityId);
+
+        if (isOpen) {
+          const since = this.doorOpenSince.get(entityId) ?? now;
+          if (!this.doorOpenSince.has(entityId)) this.doorOpenSince.set(entityId, now);
+          if (now - since >= openLimitMs && !this.doorAlerted.has(entityId)) {
+            this.doorAlerted.add(entityId);
+            await this.sendDiscordEmbed(
+              `🚪 HOUSE WATCHDOG: ${label} Left Open`,
+              `${label} has been **${val}** for over **${openLimitMin} minutes**.`,
+              0xf59e0b,
+              [
+                { name: 'Entity', value: entityId, inline: true },
+                { name: 'State', value: val.toUpperCase(), inline: true },
+              ]
+            );
+          }
+        } else {
+          if (this.doorAlerted.has(entityId)) {
+            this.doorAlerted.delete(entityId);
+            await this.sendDiscordEmbed(
+              `✅ HOUSE WATCHDOG: ${label} Secured`,
+              `${label} is now **${val}**.`,
+              0x10b981,
+              []
+            );
+          }
+          this.doorOpenSince.delete(entityId);
+        }
+      } catch {
+        // Ignore transient HA read errors
+      }
+    }
+
+    const tempEntity = (process.env.WATCHDOG_AC_TEMP_ENTITY || '').trim();
+    const maxTempC = Number.parseFloat(process.env.WATCHDOG_MAX_TEMP_C || '28');
+    if (tempEntity && Number.isFinite(maxTempC)) {
+      try {
+        const st = await this.haClient.getState(tempEntity);
+        const temp = Number.parseFloat(String(st?.state ?? st?.attributes?.current_temperature ?? ''));
+        if (Number.isFinite(temp)) {
+          if (temp >= maxTempC && !this.highTempAlerted) {
+            this.highTempAlerted = true;
+            await this.sendDiscordEmbed(
+              `🌡️ HOUSE WATCHDOG: High Indoor Temp (${temp.toFixed(1)}°C)`,
+              `Temperature on **${tempEntity}** reached **${temp.toFixed(1)}°C** (threshold: ${maxTempC}°C).`,
+              0xef4444,
+              []
+            );
+          } else if (temp <= maxTempC - 1.5 && this.highTempAlerted) {
+            this.highTempAlerted = false;
+            await this.sendDiscordEmbed(
+              `❄️ HOUSE WATCHDOG: Indoor Temp Normal (${temp.toFixed(1)}°C)`,
+              `Temperature on **${tempEntity}** cooled back to **${temp.toFixed(1)}°C**.`,
+              0x10b981,
+              []
+            );
+          }
+        }
+      } catch {
+        // Ignore transient HA read errors
+      }
+    }
   }
 
   public async testDiscord(customMessage?: string): Promise<{ ok: boolean; error?: string }> {

@@ -4,6 +4,7 @@ import * as http from 'http';
 import * as https from 'https';
 import type { FastifyError, FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { NeptuneEngine } from './engine';
+import { DiscordConciergeBot } from './discordBot';
 import { convertToWav16k } from './speech';
 import type { AdhanConfig } from './adhan';
 import type { NodeCategory, ProbeType } from './monitor';
@@ -1025,10 +1026,12 @@ export function createServer(engine: NeptuneEngine = new NeptuneEngine()): {
 
 async function start(): Promise<void> {
   const { fastify, engine } = createServer();
+  const discordBot = new DiscordConciergeBot(engine);
   const { port, host } = engine.config;
 
   const shutdown = async (signal: string) => {
     fastify.log.info(`Received ${signal}, closing gracefully...`);
+    discordBot.stop();
     engine.agendaDaemon.stop();
     engine.adhanManager.stop();
     engine.homeMonitor.stop();
@@ -1048,9 +1051,11 @@ async function start(): Promise<void> {
     engine.adhanManager.start(15000);
     engine.homeMonitor.start(30000);
     engine.startTimerWatcher();
+    void discordBot.start();
     await fastify.listen({ port, host });
     fastify.log.info(`Neptune-AI Core Backend listening on http://${host}:${port}`);
   } catch (err) {
+    discordBot.stop();
     engine.agendaDaemon.stop();
     engine.adhanManager.stop();
     engine.homeMonitor.stop();

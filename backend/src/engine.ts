@@ -839,6 +839,36 @@ export class NeptuneEngine {
     }
     this.saveVisionEvents();
 
+    // Proactive Discord notification for front door visitor / unlock / lockout
+    const discordMeta: Record<string, { title: string; color: number }> = {
+      wake: { title: '🔔 Front Door: Someone is Outside', color: 0x38bdf8 },
+      unlock_success: { title: '🔓 Front Door Unlocked (Smart Access)', color: 0x10b981 },
+      lockout: { title: '🚨 Front Door Smart Access Locked Out!', color: 0xef4444 },
+    };
+    const meta = discordMeta[type];
+    if (meta) {
+      void this.homeMonitor
+        .notifyDiscord(meta.title, message, meta.color, [
+          { name: 'Mode', value: isDaytime ? 'Daytime' : 'Quiet Hours', inline: true },
+          ...(transcript ? [{ name: 'Note', value: transcript.slice(0, 120), inline: true }] : []),
+        ])
+        .catch(() => undefined);
+    }
+
+    // Auto-popup visitor snapshot card on Wall Display (/display.html)
+    if (type === 'wake' || type === 'unlock_success' || type === 'lockout') {
+      this.brain.pushDisplayCard(
+        {
+          type: 'answer',
+          title: type === 'wake' ? '🔔 Front Door Visitor' : type === 'unlock_success' ? '🔓 Front Door Unlocked' : '⚠️ Smart Access Lockout',
+          subtitle: 'Live Smart Access Camera',
+          speech: message,
+          imageUrl: record.snapshotUrl || undefined,
+        },
+        45000
+      );
+    }
+
     return { statusCode: 200, body: { success: true, event: record } };
   }
 
