@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { execFileSync } from 'child_process';
 import { HomeAssistantClient } from './homeassistant';
 import { LGWebOSManager } from './webos';
 
@@ -159,6 +160,7 @@ export interface AdhanConfig {
   fajrVolume: number;
   tvToast: boolean;
   autoMuteTv: boolean;
+  preAdhanChime: boolean;
   prayers: Record<AdhanPrayerKey, boolean>;
   adjustments: Record<AdhanPrayerKey, number>;
 }
@@ -504,6 +506,7 @@ export class AdhanManager {
       fajrVolume: clampVolume(process.env.ADHAN_FAJR_VOLUME, 0.45),
       tvToast: parseBoolEnv(process.env.ADHAN_TV_TOAST, true),
       autoMuteTv: parseBoolEnv(process.env.ADHAN_AUTO_MUTE_TV, true),
+      preAdhanChime: parseBoolEnv(process.env.ADHAN_PRE_CHIME, true),
       prayers: {
         fajr: true,
         dhuhr: true,
@@ -547,6 +550,7 @@ export class AdhanManager {
     if (typeof patch.enabled === 'boolean') next.enabled = patch.enabled;
     if (typeof patch.tvToast === 'boolean') next.tvToast = patch.tvToast;
     if (typeof patch.autoMuteTv === 'boolean') next.autoMuteTv = patch.autoMuteTv;
+    if (typeof patch.preAdhanChime === 'boolean') next.preAdhanChime = patch.preAdhanChime;
 
     if (typeof patch.city === 'string' && patch.city.trim()) {
       const cleanCity = patch.city.trim().toLowerCase();
@@ -765,6 +769,59 @@ export class AdhanManager {
     }
   }
 
+  private getAudioDurationMs(prayer: AdhanPrayerKey): number {
+    const fallbackMs = 210_000;
+    const candidates: Array<'adhan_fajr.mp3' | 'adhan.mp3'> =
+      prayer === 'fajr' ? ['adhan_fajr.mp3', 'adhan.mp3'] : ['adhan.mp3'];
+    for (const file of candidates) {
+      const fullPath = path.join(this.audioDir, file);
+      if (!fs.existsSync(fullPath)) continue;
+      try {
+        const out = execFileSync(
+          'ffprobe',
+          ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', fullPath],
+          { encoding: 'utf-8', timeout: 3000 }
+        ).trim();
+        const secs = Number.parseFloat(out);
+        if (Number.isFinite(secs) && secs >= 15 && secs <= 600) {
+          return Math.round(secs * 1000) + 4000;
+        }
+      } catch {
+        // Fallback if ffprobe unavailable
+      }
+    }
+    return fallbackMs;
+  }
+
+  private subtractOneMinute(hhmm: string): string {
+    const parts = hhmm.split(':');
+    if (parts.length !== 2) return '';
+    const h = Number.parseInt(parts[0], 10);
+    const m = Number.parseInt(parts[1], 10);
+    if (!Number.isFinite(h) || !Number.isFinite(m)) return '';
+    const total = (h * 60 + m - 1 + 1440) % 1440;
+    return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+  }
+
+  private async triggerPreAdhanChime(prayer: AdhanPrayerKey, timeStr: string): Promise<void> {
+    const label = PRAYER_LABELS[prayer];
+    if (this.config.tvToast && this.webOSManager) {
+      void this.webOSManager.showToast(`🕌 ${label} Adhan in 1 minute (${timeStr})`).catch(() => undefined);
+    }
+    if (!this.haClient) return;
+    const baseVol = prayer === 'fajr' ? this.config.fajrVolume : this.config.volume;
+    const chimeVol = Math.max(0.2, Math.round(baseVol * 0.55 * 100) / 100);
+    await this.applySpeakerVolume(chimeVol);
+    try {
+      await this.haClient.callService('tts', 'speak', 'tts.google_translate_en_com', {
+        media_player_entity_id: this.speakerEntityId,
+        message: `One minute until ${label} prayer.`,
+      });
+    } catch {
+      // Ignore pre-chime TTS error
+    }
+  }
+
   private resolveAudioUrl(prayer: AdhanPrayerKey, requestOrigin?: string): string {
     const base = (this.config.lanBaseUrl || process.env.NEPTUNE_LAN_URL || requestOrigin || '').trim().replace(/\/+$/, '');
     const localUrl = (filename: 'adhan.mp3' | 'adhan_fajr.mp3'): string =>
@@ -872,11 +929,12 @@ export class AdhanManager {
       }
     }
 
-    // Auto-mute LG TV during Adhan and restore after 3.5 minutes
+    // Auto-mute LG TV for the exact duration of the Adhan audio file (+4s buffer)
     if (this.config.autoMuteTv && this.webOSManager) {
       try {
         const state = await this.webOSManager.getPlaybackState();
         if (state.power !== 'off' && !state.isMuted) {
+          const durationMs = this.getAudioDurationMs(prayer);
           await this.webOSManager.setMute(true);
           this.tvMutedByAdhan = true;
           if (this.tvUnmuteTimer) clearTimeout(this.tvUnmuteTimer);
@@ -886,8 +944,9 @@ export class AdhanManager {
               this.tvMutedByAdhan = false;
               try { await this.webOSManager.setMute(false); } catch { /* ignore */ }
             }
-          }, 210_000);
+          }, durationMs);
           if (this.tvUnmuteTimer.unref) this.tvUnmuteTimer.unref();
+          console.log(`[AdhanManager] Auto-muted LG TV for ${Math.round(durationMs / 1000)}s (${label} Adhan).`);
         }
       } catch (err) {
         console.warn('[AdhanManager] Auto-mute TV skipped:', err);
@@ -1066,6 +1125,17 @@ export class AdhanManager {
       const prayerKeys: AdhanPrayerKey[] = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
       for (const key of prayerKeys) {
         if (!this.config.prayers[key]) continue;
+        if (this.config.preAdhanChime) {
+          const preTime = this.subtractOneMinute(summary.times[key]);
+          if (preTime && preTime === summary.currentTime) {
+            const preDedupe = `${summary.date}:${key}:pre`;
+            if (!this.lastTriggered[preDedupe]) {
+              this.lastTriggered[preDedupe] = Date.now();
+              console.log(`[AdhanManager] 1-min pre-Adhan chime: ${PRAYER_LABELS[key]} (${summary.currentTime})`);
+              await this.triggerPreAdhanChime(key, summary.times[key]);
+            }
+          }
+        }
         if (summary.times[key] === summary.currentTime) {
           const dedupeKey = `${summary.date}:${key}`;
           if (this.lastTriggered[dedupeKey]) continue;

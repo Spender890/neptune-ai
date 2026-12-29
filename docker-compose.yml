@@ -101,6 +101,7 @@ services:
   ollama:
     image: ollama/ollama:0.5.7
     container_name: neptune-ollama
+    profiles: ["optional"]
     restart: unless-stopped
     environment:
       - OLLAMA_KEEP_ALIVE=24h
@@ -185,6 +186,7 @@ services:
       dockerfile: Dockerfile
     image: neptune-asterisk:0.1.0
     container_name: neptune-asterisk
+    profiles: ["optional"]
     restart: unless-stopped
     # Uses host networking on Linux to completely eliminate Docker NAT & one-way RTP audio bugs
     network_mode: "host"
