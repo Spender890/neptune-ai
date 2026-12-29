@@ -974,6 +974,8 @@ export class NeptuneEngine {
   }
 
   private timerWatchHandle: NodeJS.Timeout | null = null;
+  private delayedDoorTimer: NodeJS.Timeout | null = null;
+  private delayedDoorLabel = '';
   private announcedTimers: Set<string> = new Set();
 
   /**
@@ -1819,6 +1821,145 @@ export class NeptuneEngine {
             latency_ms: Date.now() - startTime,
             speech: 'You can ask me to open front door or garage, control the TV or Jellyfin, check prayer times or play Adhan, check the weather or time, set reminders, broadcast to speakers, or call family extensions.',
             success: true,
+          },
+        };
+      }
+
+      // 0A. Cancel Scheduled Delayed Door Unlock
+      if (fpResult.intent === 'intercom_cancel_delayed_unlock') {
+        if (this.delayedDoorTimer) {
+          clearTimeout(this.delayedDoorTimer);
+          this.delayedDoorTimer = null;
+          const lbl = this.delayedDoorLabel || 'the door';
+          this.delayedDoorLabel = '';
+          return {
+            statusCode: 200,
+            body: {
+              path: 'fast-path-door-cancel',
+              latency_ms: Date.now() - startTime,
+              speech: `Cancelled the scheduled unlock for ${lbl}.`,
+              success: true,
+            },
+          };
+        }
+        return {
+          statusCode: 200,
+          body: {
+            path: 'fast-path-door-cancel',
+            latency_ms: Date.now() - startTime,
+            speech: 'There is no scheduled door unlock running.',
+            success: true,
+          },
+        };
+      }
+
+      // 0B. Delayed Intercom Door Relay Unlock (Max 4 minutes)
+      if (fpResult.intent === 'intercom_delayed_unlock') {
+        const target = typeof fpResult.data?.target === 'string' ? fpResult.data.target : 'door1';
+        const label = typeof fpResult.data?.label === 'string' ? fpResult.data.label : 'the front door';
+        const delaySeconds = Math.max(5, Math.min(240, Number(fpResult.data?.delaySeconds) || 60));
+        const capped = Boolean(fpResult.data?.capped);
+
+        if (this.delayedDoorTimer) {
+          clearTimeout(this.delayedDoorTimer);
+          this.delayedDoorTimer = null;
+        }
+        this.delayedDoorLabel = label;
+        this.delayedDoorTimer = setTimeout(() => {
+          this.delayedDoorTimer = null;
+          this.delayedDoorLabel = '';
+          void this.intercomManager.unlockDoor(target).then((res) => {
+            void this.webOSManager.showToast(`🔓 Scheduled unlock: ${label}`).catch(() => undefined);
+            void this.homeMonitor
+              .notifyDiscord('🔓 Scheduled Door Unlock Executed', res.speech, 0x10b981, [
+                { name: 'Target', value: label, inline: true },
+                { name: 'Delay', value: `${delaySeconds}s`, inline: true },
+              ])
+              .catch(() => undefined);
+          });
+        }, delaySeconds * 1000);
+        if (this.delayedDoorTimer.unref) this.delayedDoorTimer.unref();
+
+        const timeDesc =
+          delaySeconds >= 60
+            ? `${Math.floor(delaySeconds / 60)} minute${delaySeconds >= 120 ? 's' : ''}${delaySeconds % 60 ? ` and ${delaySeconds % 60} seconds` : ''}`
+            : `${delaySeconds} seconds`;
+        const speech = capped
+          ? `Maximum delay is 4 minutes. Opening ${label} in 4 minutes.`
+          : `Okay, opening ${label} in ${timeDesc}. Say cancel door unlock to stop it.`;
+
+        this.brain.pushDisplayCard(
+          {
+            type: 'timer',
+            title: `⏳ Scheduled Unlock: ${label}`,
+            subtitle: `Opens in ${timeDesc}`,
+            speech,
+          },
+          delaySeconds * 1000
+        );
+
+        return {
+          statusCode: 200,
+          body: {
+            path: 'fast-path-door-delayed',
+            latency_ms: Date.now() - startTime,
+            speech,
+            success: true,
+            delay_seconds: delaySeconds,
+          },
+        };
+      }
+
+      // 0C. Check Who Is At The Front Door (Snapshot -> Display + Discord)
+      if (fpResult.intent === 'check_front_door') {
+        let snapshotUrl = '';
+        try {
+          const snapRes = await fetch(`${this.config.visionUrl.replace(/\/+$/, '')}/snapshot`, {
+            signal: AbortSignal.timeout(5000),
+          });
+          if (snapRes.ok) {
+            const buf = Buffer.from(await snapRes.arrayBuffer());
+            if (buf.length > 500) {
+              const evtDir = path.join(this.config.dataDir, 'vision_events');
+              if (!fs.existsSync(evtDir)) fs.mkdirSync(evtDir, { recursive: true });
+              const filename = `evt_${Date.now()}.jpg`;
+              fs.writeFileSync(path.join(evtDir, filename), buf);
+              snapshotUrl = `/api/vision/events/${filename}`;
+            }
+          }
+        } catch {
+          // Vision camera may be offline
+        }
+
+        const speech = snapshotUrl
+          ? 'Front door snapshot captured and sent to your display.'
+          : 'I could not grab a live photo from the front door camera right now.';
+
+        this.brain.pushDisplayCard(
+          {
+            type: 'answer',
+            title: '📷 Front Door Check',
+            subtitle: new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+            speech,
+            imageUrl: snapshotUrl || undefined,
+          },
+          45000
+        );
+
+        void this.homeMonitor
+          .notifyDiscord('📷 Front Door Check Requested', speech, 0x38bdf8, [
+            { name: 'Requested By', value: callerName || 'Office Satellite', inline: true },
+          ])
+          .catch(() => undefined);
+
+        return {
+          statusCode: 200,
+          body: {
+            path: 'fast-path-door-check',
+            latency_ms: Date.now() - startTime,
+            speech,
+            success: Boolean(snapshotUrl),
+            snapshotUrl,
           },
         };
       }

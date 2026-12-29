@@ -301,6 +301,71 @@ export class FastPathRouter {
       };
     }
 
+    // 2A. DELAYED INTERCOM DOOR UNLOCK ("open the front door in 2 minutes", max 4 minutes) & CANCEL
+    if (/^(?:please\s+)?(?:cancel|stop|abort)\s+(?:the\s+)?(?:delayed\s+)?(?:front\s+)?(?:door|gate|garage)\s*(?:unlock|open|opening|timer)?$/.test(clean)) {
+      return {
+        matched: true,
+        intent: 'intercom_cancel_delayed_unlock',
+        domain: 'intercom',
+        service: 'cancel_delayed_unlock',
+        entity_id: 'intercom.door1',
+        data: {},
+        confirmation_speech: 'Cancelled the scheduled door unlock.',
+        requires_confirmation: false,
+      };
+    }
+
+    const delayedDoorMatch = clean.match(
+      /^(?:please\s+)?(?:open|unlock)\s+(?:the\s+)?(both\s+doors|all\s+doors|front\s+door|garage\s+door|garage|gate|side\s+door|back\s+door|door\s*1|door\s*2|door)\s+in\s+(\d+)\s*(second|seconds|sec|secs|minute|minutes|min|mins)$/
+    );
+    if (delayedDoorMatch) {
+      const rawTarget = delayedDoorMatch[1].trim();
+      const qty = Number.parseInt(delayedDoorMatch[2], 10);
+      const unit = delayedDoorMatch[3].toLowerCase();
+      const rawSec = unit.startsWith('min') ? qty * 60 : qty;
+      const delaySeconds = Math.max(5, Math.min(240, rawSec)); // Safe cap: 4 minutes max
+      let target = 'door1';
+      let label = 'the front door';
+      if (rawTarget.includes('both') || rawTarget.includes('all')) {
+        target = 'all';
+        label = 'both doors';
+      } else if (rawTarget.includes('garage')) {
+        target = 'door2';
+        label = 'the garage';
+      } else if (rawTarget.includes('gate') || rawTarget.includes('side') || rawTarget.includes('back') || rawTarget.includes('2')) {
+        target = 'door2';
+        label = 'the gate';
+      }
+      return {
+        matched: true,
+        intent: 'intercom_delayed_unlock',
+        domain: 'intercom',
+        service: 'delayed_unlock',
+        entity_id: `intercom.${target}`,
+        data: { target, label, delaySeconds, capped: rawSec > 240 },
+        confirmation_speech: `Scheduled ${label} to open in ${delaySeconds >= 60 ? `${Math.round(delaySeconds / 60)} minute${delaySeconds >= 120 ? 's' : ''}` : `${delaySeconds} seconds`}.`,
+        requires_confirmation: false,
+      };
+    }
+
+    // 2A-2. CHECK WHO IS AT THE FRONT DOOR + SNAPSHOT ("who is at the door", "check the front door", "send a screenshot of the door")
+    if (
+      /^(?:please\s+)?(?:check\s+)?(?:who(?:'s|\s+is)\s+at\s+(?:the\s+)?(?:front\s+)?door|check\s+(?:the\s+)?(?:front\s+)?door(?:\s+camera)?|(?:take|send|grab)\s+(?:a\s+)?(?:screenshot|snapshot|photo|picture)\s+(?:of\s+)?(?:the\s+)?(?:front\s+)?door.*)$/.test(
+        clean
+      )
+    ) {
+      return {
+        matched: true,
+        intent: 'check_front_door',
+        domain: 'vision',
+        service: 'snapshot',
+        entity_id: 'camera.front_door',
+        data: {},
+        confirmation_speech: 'Checking the front door camera and sending a snapshot now.',
+        requires_confirmation: false,
+      };
+    }
+
     // 2. INTERCOM DOOR RELAY UNLOCK ("open the door", "unlock front door", "open garage", "open gate", "open both doors")
     const doorUnlockMatch = clean.match(
       /^(?:please\s+)?(?:open|unlock)\s+(?:the\s+)?(both\s+doors|all\s+doors|front\s+door|garage\s+door|garage|gate|side\s+door|back\s+door|door\s*1|door\s*2|door)$/

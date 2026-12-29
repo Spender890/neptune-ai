@@ -42,11 +42,11 @@ const char* NEPTUNE_HOST      = "https://192.168.1.16";
 const char* NEPTUNE_API_KEY   = ""; // Leave empty if not set in /opt/neptune/.env
 
 // Room name shown in the Neptune Cockpit Satellite Hub
-const char* SATELLITE_ROOM    = "Living Room";
+const char* SATELLITE_ROOM    = "Office";
 
-// Trigger & Conversation Settings
-const bool  CLAP_TO_WAKE      = true;  // true = double-clap wakes Neptune (plus BOOT button)
-const int   CLAP_PEAK_THRESH  = 4200;  // Lower (e.g. 2800) if claps aren't detected; raise (e.g. 6000) if too sensitive
+// Trigger & Conversation Settings (Mechanical Red Switch wired to GPIO 0 + GND)
+const bool  CLAP_TO_WAKE      = false; // false = Mechanical Red Switch / BOOT button only (zero false triggers!)
+const int   CLAP_PEAK_THRESH  = 4200;  // Only used if CLAP_TO_WAKE = true
 const bool  HANDS_FREE_VAD    = false; // true = loud voice triggers mic + BOOT button
 const bool  FOLLOWUP_ENABLED  = true;  // true = listen 4.5s after reply for follow-up
 const int   FOLLOWUP_WAIT_MS  = 4500;  // How long to wait for follow-up speech
@@ -69,7 +69,7 @@ const int   POLL_INTERVAL_MS  = 1200;  // Check for intercom / broadcasts every 
 #define BOOT_BTN  0
 #define RGB_PIN   48
 
-static const char*    FIRMWARE_VER    = "2.2-clap";
+static const char*    FIRMWARE_VER    = "2.3-office";
 static const uint32_t MIC_SAMPLE_RATE = 16000;
 static const size_t   MAX_PCM_SAMPLES = MIC_SAMPLE_RATE * MAX_RECORD_SEC;
 static const size_t   MAX_WAV_BYTES   = 44 + (MAX_PCM_SAMPLES * sizeof(int16_t));
