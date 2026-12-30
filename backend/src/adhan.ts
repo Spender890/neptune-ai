@@ -895,7 +895,7 @@ export class AdhanManager {
     if (!base || !chimeFile) return;
 
     const baseVol = prayer === 'fajr' ? this.config.fajrVolume : this.config.volume;
-    const chimeVol = Math.max(0.18, Math.round(baseVol * 0.45 * 100) / 100);
+    const chimeVol = Math.max(0.12, Math.round(baseVol * 0.25 * 100) / 100);
     await this.applySpeakerVolume(chimeVol);
     try {
       await this.haClient.callService('media_player', 'play_media', this.speakerEntityId, {
