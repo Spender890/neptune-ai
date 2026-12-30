@@ -203,7 +203,7 @@ export interface AdhanTriggerResult {
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
 const MAX_AUDIO_UPLOAD_BYTES = 10 * 1024 * 1024;
-const ALLOWED_AUDIO_FILENAMES = new Set(['adhan.mp3', 'adhan_fajr.mp3']);
+const ALLOWED_AUDIO_FILENAMES = new Set(['adhan.mp3', 'adhan_fajr.mp3', 'pre_adhan_chime.wav', 'pre_adhan_chime.mp3']);
 
 function sind(d: number): number {
   return Math.sin(d * DEG_TO_RAD);
@@ -803,22 +803,97 @@ export class AdhanManager {
     return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
   }
 
+  private ensurePreAdhanChimeWav(): string {
+    const mp3Path = path.join(this.audioDir, 'pre_adhan_chime.mp3');
+    if (fs.existsSync(mp3Path)) return 'pre_adhan_chime.mp3';
+
+    const wavPath = path.join(this.audioDir, 'pre_adhan_chime.wav');
+    if (fs.existsSync(wavPath)) return 'pre_adhan_chime.wav';
+
+    try {
+      if (!fs.existsSync(this.audioDir)) fs.mkdirSync(this.audioDir, { recursive: true });
+      // Synthesize a warm 5.5s Gulf-radio-style Hijaz / Oud soft plucked chime (zero jumpscare!)
+      const sampleRate = 22050;
+      const durationSec = 5.5;
+      const numSamples = Math.floor(sampleRate * durationSec);
+      const pcm = Buffer.alloc(numSamples * 2);
+
+      // Warm Hijaz Oud arpeggio: D3, Eb3, F#3, G3, A3, D4 (gentle staggered plucks)
+      const notes = [
+        { freq: 146.83, start: 0.20, amp: 0.26, decay: 2.4 },
+        { freq: 155.56, start: 0.85, amp: 0.24, decay: 2.2 },
+        { freq: 185.00, start: 1.45, amp: 0.26, decay: 2.3 },
+        { freq: 196.00, start: 2.05, amp: 0.28, decay: 2.4 },
+        { freq: 220.00, start: 2.70, amp: 0.30, decay: 2.5 },
+        { freq: 293.66, start: 3.35, amp: 0.26, decay: 2.6 },
+      ];
+
+      for (let i = 0; i < numSamples; i++) {
+        const t = i / sampleRate;
+        let sample = 0;
+        for (const n of notes) {
+          if (t < n.start) continue;
+          const dt = t - n.start;
+          // Soft 45ms attack (no sharp click) + warm plucked-string decay
+          const attack = Math.min(1, dt / 0.045);
+          const env = attack * Math.exp(-dt * (2.6 / n.decay));
+          // Oud-like warm harmonic blend (fundamental + 2nd + soft 3rd)
+          const wave =
+            Math.sin(2 * Math.PI * n.freq * dt) * 0.65 +
+            Math.sin(2 * Math.PI * n.freq * 2 * dt) * 0.25 * Math.exp(-dt * 1.2) +
+            Math.sin(2 * Math.PI * n.freq * 3 * dt) * 0.10 * Math.exp(-dt * 2.5);
+          sample += wave * env * n.amp;
+        }
+        // Global gentle fade-in (0.8s) and fade-out (1.0s)
+        const globalIn = Math.min(1, t / 0.8);
+        const globalOut = Math.min(1, (durationSec - t) / 1.0);
+        const val = Math.max(-0.92, Math.min(0.92, sample * globalIn * globalOut));
+        pcm.writeInt16LE(Math.round(val * 32767), i * 2);
+      }
+
+      const header = Buffer.alloc(44);
+      header.write('RIFF', 0);
+      header.writeUInt32LE(36 + pcm.length, 4);
+      header.write('WAVE', 8);
+      header.write('fmt ', 12);
+      header.writeUInt32LE(16, 16);
+      header.writeUInt16LE(1, 20);
+      header.writeUInt16LE(1, 22);
+      header.writeUInt32LE(sampleRate, 24);
+      header.writeUInt32LE(sampleRate * 2, 28);
+      header.writeUInt16LE(2, 32);
+      header.writeUInt16LE(16, 34);
+      header.write('data', 36);
+      header.writeUInt32LE(pcm.length, 40);
+
+      fs.writeFileSync(wavPath, Buffer.concat([header, pcm]));
+      return 'pre_adhan_chime.wav';
+    } catch (err) {
+      console.warn('[AdhanManager] Failed to generate pre_adhan_chime.wav:', err);
+      return '';
+    }
+  }
+
   private async triggerPreAdhanChime(prayer: AdhanPrayerKey, timeStr: string): Promise<void> {
     const label = PRAYER_LABELS[prayer];
     if (this.config.tvToast && this.webOSManager) {
       void this.webOSManager.showToast(`🕌 ${label} Adhan in 1 minute (${timeStr})`).catch(() => undefined);
     }
     if (!this.haClient) return;
+    const base = (this.config.lanBaseUrl || process.env.NEPTUNE_LAN_URL || '').trim().replace(/\/+$/, '');
+    const chimeFile = this.ensurePreAdhanChimeWav();
+    if (!base || !chimeFile) return;
+
     const baseVol = prayer === 'fajr' ? this.config.fajrVolume : this.config.volume;
-    const chimeVol = Math.max(0.2, Math.round(baseVol * 0.55 * 100) / 100);
+    const chimeVol = Math.max(0.18, Math.round(baseVol * 0.45 * 100) / 100);
     await this.applySpeakerVolume(chimeVol);
     try {
-      await this.haClient.callService('tts', 'speak', 'tts.google_translate_en_com', {
-        media_player_entity_id: this.speakerEntityId,
-        message: `One minute until ${label} prayer.`,
+      await this.haClient.callService('media_player', 'play_media', this.speakerEntityId, {
+        media_content_id: `${base}/api/adhan/audio/${chimeFile}`,
+        media_content_type: 'music',
       });
     } catch {
-      // Ignore pre-chime TTS error
+      // Ignore pre-chime playback error
     }
   }
 

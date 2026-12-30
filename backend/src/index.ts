@@ -252,7 +252,7 @@ export function registerRoutes(fastify: FastifyInstance, engine: NeptuneEngine):
       if (!filePath) {
         return reply.status(404).send({ error: 'Adhan audio file not found.' });
       }
-      reply.header('Content-Type', 'audio/mpeg');
+      reply.header('Content-Type', request.params.filename.endsWith('.wav') ? 'audio/wav' : 'audio/mpeg');
       return reply.send(fs.createReadStream(filePath));
     }
   );
