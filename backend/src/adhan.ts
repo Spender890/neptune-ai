@@ -812,42 +812,52 @@ export class AdhanManager {
 
     try {
       if (!fs.existsSync(this.audioDir)) fs.mkdirSync(this.audioDir, { recursive: true });
-      // Synthesize a warm 5.5s Gulf-radio-style Hijaz / Oud soft plucked chime (zero jumpscare!)
+      // Synthesize a 7.5s ultra-calm ambient warm pad + 2 soft singing-bowl bell swells (zero jumpscare)
       const sampleRate = 22050;
-      const durationSec = 5.5;
+      const durationSec = 7.5;
       const numSamples = Math.floor(sampleRate * durationSec);
       const pcm = Buffer.alloc(numSamples * 2);
 
-      // Warm Hijaz Oud arpeggio: D3, Eb3, F#3, G3, A3, D4 (gentle staggered plucks)
-      const notes = [
-        { freq: 146.83, start: 0.20, amp: 0.26, decay: 2.4 },
-        { freq: 155.56, start: 0.85, amp: 0.24, decay: 2.2 },
-        { freq: 185.00, start: 1.45, amp: 0.26, decay: 2.3 },
-        { freq: 196.00, start: 2.05, amp: 0.28, decay: 2.4 },
-        { freq: 220.00, start: 2.70, amp: 0.30, decay: 2.5 },
-        { freq: 293.66, start: 3.35, amp: 0.26, decay: 2.6 },
+      // Warm breathing D-major / fifth ambient pad with subtle stereo-like detune shimmer
+      const padFreqs = [
+        { f: 146.83, a: 0.14 }, // D3
+        { f: 147.25, a: 0.10 }, // D3 gentle shimmer
+        { f: 220.00, a: 0.12 }, // A3
+        { f: 219.60, a: 0.08 }, // A3 gentle shimmer
+        { f: 293.66, a: 0.08 }, // D4
+      ];
+
+      // Two velvet singing-bowl chimes (slow 280ms swell-in, long peaceful decay)
+      const bells = [
+        { freq: 440.00, start: 1.6, amp: 0.18, decay: 3.4 }, // A4
+        { freq: 587.33, start: 3.3, amp: 0.16, decay: 3.8 }, // D5
       ];
 
       for (let i = 0; i < numSamples; i++) {
         const t = i / sampleRate;
+        // Slow breathing pad envelope (2.2s fade-in, 2.5s fade-out)
+        const padIn = Math.min(1, t / 2.2);
+        const padOut = Math.min(1, (durationSec - t) / 2.5);
+        const padEnv = padIn * padIn * padOut;
+
         let sample = 0;
-        for (const n of notes) {
-          if (t < n.start) continue;
-          const dt = t - n.start;
-          // Soft 45ms attack (no sharp click) + warm plucked-string decay
-          const attack = Math.min(1, dt / 0.045);
-          const env = attack * Math.exp(-dt * (2.6 / n.decay));
-          // Oud-like warm harmonic blend (fundamental + 2nd + soft 3rd)
-          const wave =
-            Math.sin(2 * Math.PI * n.freq * dt) * 0.65 +
-            Math.sin(2 * Math.PI * n.freq * 2 * dt) * 0.25 * Math.exp(-dt * 1.2) +
-            Math.sin(2 * Math.PI * n.freq * 3 * dt) * 0.10 * Math.exp(-dt * 2.5);
-          sample += wave * env * n.amp;
+        for (const p of padFreqs) {
+          sample += Math.sin(2 * Math.PI * p.f * t) * p.a * padEnv;
         }
-        // Global gentle fade-in (0.8s) and fade-out (1.0s)
-        const globalIn = Math.min(1, t / 0.8);
-        const globalOut = Math.min(1, (durationSec - t) / 1.0);
-        const val = Math.max(-0.92, Math.min(0.92, sample * globalIn * globalOut));
+
+        for (const b of bells) {
+          if (t < b.start) continue;
+          const dt = t - b.start;
+          const swell = Math.min(1, dt / 0.28);
+          const env = swell * swell * Math.exp(-dt * (2.2 / b.decay));
+          // Pure singing-bowl shimmer (fundamental + soft octave)
+          const wave =
+            Math.sin(2 * Math.PI * b.freq * dt) * 0.80 +
+            Math.sin(2 * Math.PI * (b.freq * 2.002) * dt) * 0.20 * Math.exp(-dt * 1.4);
+          sample += wave * env * b.amp;
+        }
+
+        const val = Math.max(-0.9, Math.min(0.9, sample));
         pcm.writeInt16LE(Math.round(val * 32767), i * 2);
       }
 
